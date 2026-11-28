@@ -95,6 +95,16 @@ class AuthService {
       throw DioClient.parse(e);
     }
   }
+
+
+    /// يمسح توكن الجهاز ده من الباك (من غير ما يعمل logout)
+  Future<void> removeFcmToken(String fcmToken) async {
+    try {
+      await _dio.delete(Endpoints.fcmToken, data: {'fcmToken': fcmToken});
+    } catch (e) {
+      throw DioClient.parse(e);
+    }
+  }
   // ---------------- Users ----------------
 
   Future<Map<String, dynamic>> addUser({

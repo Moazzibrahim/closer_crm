@@ -7,6 +7,10 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_application_1/app/theme/app_colors.dart';
+import 'package:flutter_application_1/core/system/session_guard.dart';
+import 'package:flutter_application_1/core/system/system_layer.dart';
+import 'package:flutter_application_1/core/system/system_push.dart';
+import 'package:flutter_application_1/core/utils/dio_client.dart';
 import 'package:flutter_application_1/features/auth/providers/auth_provider.dart';
 import 'package:flutter_application_1/features/auth/providers/auth_service.dart';
 import 'package:flutter_application_1/features/auth/providers/crm_settings.dart';
@@ -142,7 +146,7 @@ Future<void> main() async {
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   await _initLocalNotifications(); // 👈 جديد: كان ناقص
-
+  SessionGuard.attach(DioClient.instance.dio); // 👈 الخروج الإجباري + 402
   FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
   runApp(const CRMRealEstateApp());
@@ -205,6 +209,7 @@ class _CRMRealEstateAppState extends State<CRMRealEstateApp> {
         _logMessage('FOREGROUND', message);
         _showLocal(message); // 👈 جديد: كان ناقص، ده اللي بيظهر الإشعار
         NotificationBadge.refresh();
+        handleSystemData(message.data, open: false); // 👈 جديد
       }),
     );
 
@@ -213,12 +218,16 @@ class _CRMRealEstateAppState extends State<CRMRealEstateApp> {
       FirebaseMessaging.onMessageOpenedApp.listen((message) {
         _logMessage('OPENED_APP', message);
         NotificationBadge.refresh();
+        handleSystemData(message.data, open: true); // 👈 جديد
       }),
     );
 
     // التطبيق كان مقفول تماماً واتفتح من الإشعار
     final initial = await messaging.getInitialMessage();
-    if (initial != null) _logMessage('TERMINATED_OPEN', initial);
+    if (initial != null) {
+      _logMessage('TERMINATED_OPEN', initial);
+      handleSystemData(initial.data, open: true); // 👈 جديد
+    }
   }
 
   @override
@@ -239,9 +248,13 @@ class _CRMRealEstateAppState extends State<CRMRealEstateApp> {
         ChangeNotifierProvider(create: (_) => CrmSettingsProvider()),
       ],
       child: MaterialApp(
+        navigatorKey: navigatorKey, // 👈
+        scaffoldMessengerKey: messengerKey,
         debugShowCheckedModeBanner: false,
         title: 'Closer CRM ',
         theme: _theme,
+        builder: (context, child) =>
+            SystemLayer(child: child ?? const SizedBox()),
         home: AppBackObserver(child: const SplashScreen()),
       ),
     );

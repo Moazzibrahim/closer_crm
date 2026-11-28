@@ -1,4 +1,6 @@
 // lib/features/notifications/presentation/providers/notification_provider.dart
+// ignore_for_file: unnecessary_import
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';

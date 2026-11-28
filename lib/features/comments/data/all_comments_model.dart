@@ -44,6 +44,9 @@ class CommentReply {
   final String id, authorId, authorName, authorRole, text;
   final CommentVoice? voice;
   final DateTime? createdAt;
+  final bool isBot, isPrivate, isEdited, isBeforeClear;
+  final String? botName, botRuleId, authorAvatar;
+
   const CommentReply({
     required this.id,
     required this.authorName,
@@ -52,13 +55,63 @@ class CommentReply {
     this.authorId = '',
     this.voice,
     this.createdAt,
+    this.isBot = false,
+    this.isPrivate = false,
+    this.isEdited = false,
+    this.isBeforeClear = false,
+    this.botName,
+    this.botRuleId,
+    this.authorAvatar,
   });
+
+  factory CommentReply.fromJson(Map r) {
+    final isBot = r['isBot'] == true;
+    final a = r['author'] is Map ? r['author'] as Map : const {};
+    final botName = (r['botName'] ?? '').toString().trim();
+
+    return CommentReply(
+      id: (r['_id'] ?? '').toString(),
+      isBot: isBot,
+      botName: botName.isEmpty ? null : botName,
+      botRuleId: r['botRule']?.toString(),
+      // لو bot ياخد botName، غير كده اسم الـ author
+      authorName: isBot ? (botName.isEmpty ? 'Bot' : botName) : _authorName(a),
+      authorRole: isBot
+          ? 'Bot'
+          : (r['authorRole'] ?? a['role'] ?? '').toString(),
+      authorId: _authorId(a),
+      authorAvatar: a['avatar']?.toString(),
+      text: (r['text'] ?? '').toString(),
+      voice: CommentVoice.tryParse(r['voice']),
+      createdAt: DateTime.tryParse('${r['createdAt']}'),
+      isPrivate: r['isPrivate'] == true,
+      isEdited: r['isEdited'] == true,
+      isBeforeClear: r['isBeforeClear'] == true,
+    );
+  }
+}
+
+class BotState {
+  final String state, note;
+  final DateTime? at;
+  const BotState({required this.state, required this.note, this.at});
+
+  static BotState? tryParse(dynamic v) {
+    if (v is! Map) return null;
+    final s = (v['state'] ?? '').toString();
+    if (s.isEmpty) return null;
+    return BotState(
+      state: s,
+      note: (v['note'] ?? '').toString(),
+      at: DateTime.tryParse('${v['at']}'),
+    );
+  }
 }
 
 String _authorName(dynamic a) {
-  if (a is! Map) return 'Unknown';
+  if (a is! Map) return 'System';
   final n = '${a['firstName'] ?? ''} ${a['lastName'] ?? ''}'.trim();
-  return n.isEmpty ? (a['email'] ?? 'Unknown').toString() : n;
+  return n.isEmpty ? (a['email'] ?? 'System').toString() : n;
 }
 
 String _authorId(dynamic a) => a is Map ? (a['_id'] ?? '').toString() : '';
@@ -77,6 +130,8 @@ class CommentItem {
   final bool isEdited;
   final List<CommentReply> replies;
   final Map raw; // عشان الـ LastComment.tryParse
+  final BotState? botState;
+  final bool isBeforeClear;
 
   const CommentItem({
     required this.id,
@@ -93,6 +148,8 @@ class CommentItem {
     this.voice,
     this.createdAt,
     this.scheduledAt,
+    this.botState,
+    this.isBeforeClear = false,
   });
 
   bool get hasStageChange => (stageTo ?? '').isNotEmpty;
@@ -114,18 +171,11 @@ class CommentItem {
       scheduledAt: DateTime.tryParse('${j['scheduledAt']}'),
       isEdited: j['isEdited'] == true,
       raw: j,
+      botState: BotState.tryParse(j['botState']),
+      isBeforeClear: j['isBeforeClear'] == true,
       replies: (j['replies'] as List? ?? [])
           .whereType<Map>()
-          .map(
-            (r) => CommentReply(
-              id: (r['_id'] ?? '').toString(),
-              authorName: _authorName(r['author']),
-              authorRole: (r['authorRole'] ?? '').toString(),
-              text: (r['text'] ?? '').toString(),
-              voice: CommentVoice.tryParse(r['voice']),
-              createdAt: DateTime.tryParse('${r['createdAt']}'),
-            ),
-          )
+          .map(CommentReply.fromJson)
           .toList(),
     );
   }

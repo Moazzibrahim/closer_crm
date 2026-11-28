@@ -4,7 +4,6 @@ import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Checks Firebase Remote Config and shows a force / optional update dialog.
@@ -14,8 +13,6 @@ class UpdateChecker {
   // Keys are per-platform: ios_min_version, android_min_version, ...
   static String _k(String name) =>
       '${Platform.isIOS ? 'ios' : 'android'}_$name';
-
-  static const _dismissedKey = 'dismissed_update_version';
 
   /// Call before navigating from the splash.
   /// - Force update: dialog can't be dismissed, so this never returns.
@@ -58,6 +55,11 @@ class UpdateChecker {
       message = rc.getString('update_message');
 
       current = (await PackageInfo.fromPlatform()).version; // e.g. 1.0.0
+
+      // 👈 الـ debugPrint هنا بعد ما القيم اتجابت (كان قبلها فبيطبع 0.0.0)
+      debugPrint(
+        'UpdateChecker: current=$current min=$minVersion latest=$latestVersion',
+      );
     } catch (e) {
       debugPrint('UpdateChecker failed (ignored): $e');
       return;
@@ -65,20 +67,16 @@ class UpdateChecker {
 
     if (!context.mounted) return;
 
-    // 1) Force update: current < min_version
+    // 1) Force update: current < min_version (مفيش Later)
     if (_isLower(current, minVersion)) {
       await _showDialog(context, force: true, message: message, url: storeUrl);
       return;
     }
 
-    // 2) Optional update: current < latest_version (ask once per version)
+    // 2) Optional update: current < latest_version
+    // 👈 بيظهر في كل مرة يفتح التطبيق، من غير ما نحفظ إنه داس Later
     if (_isLower(current, latestVersion)) {
-      final prefs = await SharedPreferences.getInstance();
-      if (prefs.getString(_dismissedKey) == latestVersion) return;
-      if (!context.mounted) return;
-
       await _showDialog(context, force: false, message: message, url: storeUrl);
-      await prefs.setString(_dismissedKey, latestVersion);
     }
   }
 

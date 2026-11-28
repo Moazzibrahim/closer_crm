@@ -13,6 +13,8 @@ class AuthProvider extends ChangeNotifier {
 
   static const String _roleKey = 'role';
   static const String _userKey = 'user'; // 👈 بيانات اليوزر JSON
+  static const String _kNotifOn =
+      'notifications_enabled'; // اختيار اليوزر جوه التطبيق
 
   bool isLoading = false;
   String? error;
@@ -96,6 +98,29 @@ class AuthProvider extends ChangeNotifier {
     return null;
   }
 
+  Future<bool> notificationsEnabled() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kNotifOn) ?? true; // الافتراضي: شغّال
+  }
+
+  /// on=false: نمسح التوكن من الباك فالسيرفر يبطل يبعت للجهاز ده
+  /// on=true: نبعت التوكن تاني
+  Future<void> setNotificationsEnabled(bool on) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kNotifOn, on);
+    if (on) {
+      await syncFcmToken(force: true);
+    } else {
+      final t =
+          _lastSentFcmToken ??
+          p.getString(_kFcmLastToken) ??
+          await FirebaseMessaging.instance.getToken();
+      if (t != null) await _auth.removeFcmToken(t);
+      await p.remove(_kFcmLastToken);
+      _lastSentFcmToken = null;
+    }
+  }
+
   String? _lastSentFcmToken; // عشان ما نبعتش نفس التوكن مرتين
 
   /// بتبعت التوكن للباك لو اليوزر عامل login.
@@ -123,6 +148,8 @@ class AuthProvider extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       final jwt = prefs.getString(ApiConfig.tokenKey);
       if (jwt == null || jwt.isEmpty) return; // مش عامل login
+      // اليوزر قافل الإشعارات: ما نبعتش التوكن تاني (resume / refresh)
+      if (!(prefs.getBool(_kNotifOn) ?? true)) return;
 
       final t = token ?? await _getFcmToken();
       if (t == null || t.isEmpty) return;
@@ -233,6 +260,7 @@ class AuthProvider extends ChangeNotifier {
       _kFcmLastToken,
     ); // 👈 جديد: اللوجين الجاي لازم يبعت من الأول
     await prefs.remove(_kFcmLastSyncAt);
+    await prefs.remove(_kNotifOn); // اليوزر الجاي يبدأ من الافتراضي
     _lastSentFcmToken = null;
 
     user = null;

@@ -9,6 +9,7 @@ import 'package:flutter_application_1/features/auth/presentation/screens/login_s
 import 'package:flutter_application_1/features/auth/providers/activity_log_service.dart';
 import 'package:flutter_application_1/features/auth/providers/crm_settings.dart';
 import 'package:flutter_application_1/features/auth/providers/my_sessions_provider.dart';
+import 'package:flutter_application_1/features/notifications/presentation/notification_card.dart';
 
 // ─────────────────────────────────────────────
 //  My Profile: بيانات المستخدم اللي عامل لوجين
@@ -207,6 +208,8 @@ class MyProfileScreen extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(height: 22),
+          const NotificationsCard(), // 👈 جديد
           const SizedBox(height: 22),
           const _DevicesSection(),
           const SizedBox(height: 22),

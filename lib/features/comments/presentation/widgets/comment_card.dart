@@ -9,6 +9,8 @@ import 'package:flutter_application_1/features/comments/providers/comments_servi
 import 'package:flutter_application_1/features/leads/data/lead_model.dart';
 import 'package:flutter_application_1/features/leads/presentation/widgets/lead_details_widget.dart';
 
+const _botColor = Color(0xFF8B5CF6);
+
 class CommentCard extends StatelessWidget {
   final CommentItem comment;
   final String leadId;
@@ -97,6 +99,118 @@ class CommentCard extends StatelessWidget {
     }
   }
 
+  Widget _chip(String label, Color c, {IconData? icon}) {
+    if (label.isEmpty) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: c.withOpacity(0.15),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 9, color: c),
+            const SizedBox(width: 2),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 9,
+              fontWeight: FontWeight.w800,
+              color: c,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _replyTile(BuildContext context, CommentReply r, dynamic t) {
+    final bot = r.isBot;
+    final accent = bot ? _botColor : AppColors.gold;
+    // الـ bot مبيتعدلش ولا بيتمسح من هنا إلا للأدمن
+    final canManage = bot ? isAdmin : _canManage(r.authorId);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: accent.withOpacity(0.07),
+        borderRadius: BorderRadius.circular(10),
+        border: Border(left: BorderSide(color: accent, width: 3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 11,
+                backgroundColor: accent.withOpacity(0.2),
+                child: Icon(
+                  bot ? Icons.smart_toy_rounded : Icons.person_rounded,
+                  size: 13,
+                  color: accent,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  r.authorName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: accent,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              _chip(bot ? 'BOT' : r.authorRole, accent),
+              if (r.isPrivate) ...[
+                const SizedBox(width: 4),
+                _chip('Private', Colors.redAccent, icon: Icons.lock_rounded),
+              ],
+              const Spacer(),
+              if (canManage)
+                _menu(
+                  canEdit: r.text.isNotEmpty,
+                  onEdit: () => _editReply(context, r),
+                  onDelete: () => _deleteReply(context, r),
+                ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 2, top: 2),
+            child: Text(
+              '${fmtLeadDate(r.createdAt)}${r.isEdited ? ' · edited' : ''}',
+              style: TextStyle(fontSize: 10, color: t.sub),
+            ),
+          ),
+          if (r.text.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, right: 6),
+              child: Text(
+                r.text,
+                style: const TextStyle(fontSize: 13.5, height: 1.4),
+              ),
+            ),
+          if (r.voice != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, right: 6),
+              child: VoiceBubble(
+                voice: r.voice!,
+                loader: () => svc.downloadReplyVoice(leadId, comment.id, r.id),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   /// قائمة ⋮ (Edit بس لو فيه نص، لأن الـ API بيعدّل النص فقط)
   Widget _menu({
     required bool canEdit,
@@ -114,19 +228,23 @@ class CommentCard extends StatelessWidget {
           if (canEdit)
             const PopupMenuItem(
               value: 'edit',
-              child: Row(children: [
-                Icon(Icons.edit_rounded, size: 18),
-                SizedBox(width: 8),
-                Text('Edit'),
-              ]),
+              child: Row(
+                children: [
+                  Icon(Icons.edit_rounded, size: 18),
+                  SizedBox(width: 8),
+                  Text('Edit'),
+                ],
+              ),
             ),
           const PopupMenuItem(
             value: 'delete',
-            child: Row(children: [
-              Icon(Icons.delete_outline_rounded, size: 18, color: Colors.red),
-              SizedBox(width: 8),
-              Text('Delete', style: TextStyle(color: Colors.red)),
-            ]),
+            child: Row(
+              children: [
+                Icon(Icons.delete_outline_rounded, size: 18, color: Colors.red),
+                SizedBox(width: 8),
+                Text('Delete', style: TextStyle(color: Colors.red)),
+              ],
+            ),
           ),
         ],
       ),
@@ -215,6 +333,26 @@ class CommentCard extends StatelessWidget {
               loader: () => svc.downloadCommentVoice(leadId, c.id),
             ),
           ],
+          if (c.botState != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const Icon(Icons.smart_toy_rounded, size: 13, color: _botColor),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    'Bot: ${c.botState!.state}'
+                    '${c.botState!.note.isNotEmpty ? ' • ${c.botState!.note}' : ''}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: _botColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (c.replies.isNotEmpty) ...[
             const SizedBox(height: 12),
             Container(
@@ -225,41 +363,7 @@ class CommentCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final r in c.replies)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '${r.authorName} · ${fmtLeadDate(r.createdAt)}',
-                                  style: TextStyle(fontSize: 11, color: t.sub),
-                                ),
-                              ),
-                              if (_canManage(r.authorId))
-                                _menu(
-                                  canEdit: r.text.isNotEmpty,
-                                  onEdit: () => _editReply(context, r),
-                                  onDelete: () => _deleteReply(context, r),
-                                ),
-                            ],
-                          ),
-                          if (r.text.isNotEmpty)
-                            Text(r.text, style: const TextStyle(fontSize: 13)),
-                          if (r.voice != null) ...[
-                            const SizedBox(height: 6),
-                            VoiceBubble(
-                              voice: r.voice!,
-                              loader: () =>
-                                  svc.downloadReplyVoice(leadId, c.id, r.id),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
+                  for (final r in c.replies) _replyTile(context, r, t),
                 ],
               ),
             ),
