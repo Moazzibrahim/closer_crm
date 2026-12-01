@@ -60,13 +60,12 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyAtQzrUPgbaGwDpssj5r_ZYK0ZUKQri0V8',
-    appId: '1:211804160825:ios:3f353b8b769995fa8adee8',
+    appId: '1:211804160825:ios:b55de376aa82344c8adee8',
     messagingSenderId: '211804160825',
     projectId: 'crm-real-estate-89a44',
     storageBucket: 'crm-real-estate-89a44.firebasestorage.app',
-    iosBundleId: 'com.example.flutterApplication1',
+    iosBundleId: 'com.closer.crm',
   );
-
   static const FirebaseOptions macos = FirebaseOptions(
     apiKey: 'AIzaSyAtQzrUPgbaGwDpssj5r_ZYK0ZUKQri0V8',
     appId: '1:211804160825:ios:3f353b8b769995fa8adee8',

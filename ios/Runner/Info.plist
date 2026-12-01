@@ -7,7 +7,18 @@
 	<key>CFBundleDisplayName</key>
     <string>Closer CRM</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-    <string>We need your location to show your current position on the map.</string>
+	<string>We need your location to show your current position on the map.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>We need microphone access to record voice notes and comments.</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>tel</string>
+		<string>whatsapp</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
