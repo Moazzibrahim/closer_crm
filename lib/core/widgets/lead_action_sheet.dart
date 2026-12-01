@@ -1,4 +1,4 @@
-// ignore_for_file: unused_element_parameter, deprecated_member_use, unnecessary_underscores
+// ignore_for_file: unused_element_parameter, deprecated_member_use, unnecessary_underscores, deprecated_member_use_from_same_package
 
 // lead action sheet
 import 'dart:io';
@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_application_1/app/theme/app_colors.dart';
 import 'package:flutter_application_1/features/auth/providers/auth_service.dart';
 import 'package:flutter_application_1/features/crud/data/users_model.dart';
+import 'package:flutter_application_1/features/crud/providers/users_lookup_service.dart';
 import 'package:flutter_application_1/features/leads/providers/leads_service.dart';
 
 // ─────────────────────────────────────────────
@@ -49,6 +50,8 @@ class AssignResult {
   final bool clearHistory; // Admin بس
   final bool resetCreationDate; // Admin بس
   final DateTime? creationDate; // بيتستخدم لو resetCreationDate = true
+  final StageOpt? stage; // 👈 جديد
+
   const AssignResult({
     required this.target,
     required this.people,
@@ -56,6 +59,7 @@ class AssignResult {
     this.clearHistory = false,
     this.resetCreationDate = false,
     this.creationDate,
+    this.stage,
   });
 
   String get names => people.map((p) => p.name).join(', ');
@@ -116,6 +120,15 @@ Future<AssignResult?> showAssignSheet(
   required int count,
   bool showHistoryOptions = false,
   List<String> currentIds = const [],
+  List<StageOpt> stages = const [], // 👈
+  bool allowTeamLeader = true, // false للتيم ليدر
+  String? teamOwnerId, // null = كل اليوزرز (أدمن)
+  bool teamOwnerIsManager = false,
+  bool allowResetCreationDate = true,
+  String? teamOwnerName,
+  Map<String, String> currentNames = const {},
+  bool allowAddToCurrent = true, // 👈 Add to current للأدمن بس
+  bool useUserLookup = false, // ماركتر: يجيب اليوزرز من /auth/lookup
 }) {
   return _showSheet<AssignResult>(
     context,
@@ -123,6 +136,15 @@ Future<AssignResult?> showAssignSheet(
       count: count,
       showHistoryOptions: showHistoryOptions,
       currentIds: currentIds,
+      stages: stages, // 👈
+      allowTeamLeader: allowTeamLeader,
+      teamOwnerId: teamOwnerId,
+      teamOwnerIsManager: teamOwnerIsManager,
+      allowResetCreationDate: allowResetCreationDate,
+      teamOwnerName: teamOwnerName,
+      currentNames: currentNames,
+      allowAddToCurrent: allowAddToCurrent, // 👈
+      useUserLookup: useUserLookup,
     ),
   );
 }
@@ -133,6 +155,7 @@ Future<StageChange?> showChangeStageSheet(
   required List<StageOpt> stages,
   String? currentStageId, // بس لو lead واحد متحدد
   List<({String id, String name})> projects = const [], // لـ Done Deal
+  bool dealOnly = false, // 👈 جديد: يعرض Done Deal stages بس ويختارها تلقائي
 }) {
   return _showSheet<StageChange>(
     context,
@@ -141,6 +164,7 @@ Future<StageChange?> showChangeStageSheet(
       stages: stages,
       currentStageId: currentStageId,
       projects: projects,
+      // dealOnly: dealOnly, // 👈
     ),
   );
 }
@@ -166,6 +190,320 @@ Future<bool> showDeleteLeadsDialog(
     builder: (_) => _DeleteDialog(count: count),
   );
   return ok ?? false;
+}
+
+// ─────────────────────────────────────────────
+//  5) Add another deal (merge / newContact)
+// ─────────────────────────────────────────────
+enum DealMode { merge, newContact }
+
+class AddDealResult {
+  final DealMode mode;
+  final String stageId;
+  final Map<String, dynamic> deal;
+  final Map<String, dynamic>? contact; // newContact بس
+  const AddDealResult({
+    required this.mode,
+    required this.stageId,
+    required this.deal,
+    this.contact,
+  });
+}
+
+Future<AddDealResult?> showAddDealSheet(
+  BuildContext context, {
+  required List<StageOpt> dealStages, // الـ stages اللي isDeal بس
+  required List<({String id, String name})> projects,
+  String? defaultStageId,
+  String defaultCountryCode = '+971',
+}) {
+  return _showSheet<AddDealResult>(
+    context,
+    (_) => _AddDealSheet(
+      dealStages: dealStages,
+      projects: projects,
+      defaultStageId: defaultStageId,
+      defaultCountryCode: defaultCountryCode,
+    ),
+  );
+}
+
+class _AddDealSheet extends StatefulWidget {
+  final List<StageOpt> dealStages;
+  final List<({String id, String name})> projects;
+  final String? defaultStageId;
+  final String defaultCountryCode;
+  const _AddDealSheet({
+    required this.dealStages,
+    required this.projects,
+    this.defaultStageId,
+    required this.defaultCountryCode,
+  });
+
+  @override
+  State<_AddDealSheet> createState() => _AddDealSheetState();
+}
+
+class _AddDealSheetState extends State<_AddDealSheet> {
+  DealMode _mode = DealMode.merge;
+  StageOpt? _stage;
+  String? _projectId;
+  DateTime? _closedAt;
+
+  final _price = TextEditingController();
+  final _unitType = TextEditingController();
+  final _unitNumber = TextEditingController();
+  final _commission = TextEditingController();
+  final _cashback = TextEditingController();
+  final _paid = TextEditingController();
+
+  // contact (newContact)
+  final _cName = TextEditingController();
+  final _cEmail = TextEditingController();
+  final _cPhone = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    // الـ stage الافتراضي = stage آخر deal أو أول deal stage
+    _stage = widget.dealStages.cast<StageOpt?>().firstWhere(
+      (s) => s!.id == widget.defaultStageId,
+      orElse: () =>
+          widget.dealStages.isNotEmpty ? widget.dealStages.first : null,
+    );
+  }
+
+  @override
+  void dispose() {
+    for (final c in [
+      _price,
+      _unitType,
+      _unitNumber,
+      _commission,
+      _cashback,
+      _paid,
+      _cName,
+      _cEmail,
+      _cPhone,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  num? _n(TextEditingController c) => num.tryParse(c.text.trim());
+
+  // ⚠️ الباك بيرفض لو commission/cashback ناقصين (400)، فبنطلبهم هنا
+  bool get _dealValid =>
+      _stage != null &&
+      _projectId != null &&
+      (_n(_price) ?? 0) > 0 &&
+      _unitType.text.trim().isNotEmpty &&
+      _unitNumber.text.trim().isNotEmpty &&
+      _n(_commission) != null &&
+      _n(_cashback) != null;
+
+  bool get _contactValid =>
+      _mode == DealMode.merge ||
+      (_cName.text.trim().isNotEmpty && _cPhone.text.trim().length >= 4);
+
+  void _submit() {
+    Navigator.of(context).pop(
+      AddDealResult(
+        mode: _mode,
+        stageId: _stage!.id,
+        deal: {
+          'project': _projectId,
+          'unitPrice': _n(_price),
+          'unitType': _unitType.text.trim(),
+          'unitNumber': _unitNumber.text.trim(),
+          'companyCommissionRatio': _n(_commission),
+          'cashbackRatio': _n(_cashback),
+          if (_n(_paid) != null) 'amountPaid': _n(_paid),
+          if (_closedAt != null)
+            'closedAt': _closedAt!.toUtc().toIso8601String(),
+        },
+        contact: _mode == DealMode.newContact
+            ? {
+                'name': _cName.text.trim(),
+                if (_cEmail.text.trim().isNotEmpty)
+                  'email': _cEmail.text.trim(),
+                'phoneCountryCode': widget.defaultCountryCode,
+                'phone': _cPhone.text.trim(),
+              }
+            : null,
+      ),
+    );
+  }
+
+  Widget _field(
+    _Pal p,
+    TextEditingController c,
+    String label,
+    String hint, {
+    bool number = false,
+    TextInputType? type,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _FieldLabel(label),
+          TextField(
+            controller: c,
+            onChanged: (_) => setState(() {}),
+            keyboardType:
+                type ??
+                (number
+                    ? const TextInputType.numberWithOptions(decimal: true)
+                    : TextInputType.text),
+            inputFormatters: number
+                ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))]
+                : null,
+            style: TextStyle(color: p.text, fontSize: 14.5),
+            cursorColor: p.accent,
+            decoration: _fieldDecoration(p, hint: hint),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = _Pal.of(context);
+    final ok = _dealValid && _contactValid;
+
+    return _SheetFrame(
+      title: 'Add another deal',
+      subtitle: _mode == DealMode.merge
+          ? 'Added to the same lead'
+          : 'Creates a new linked contact',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _Segmented(
+                    labels: const ['Same lead', 'New contact (linked)'],
+                    index: _mode == DealMode.merge ? 0 : 1,
+                    onChanged: (i) => setState(
+                      () =>
+                          _mode = i == 0 ? DealMode.merge : DealMode.newContact,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // ── Contact (newContact بس) ──
+                  if (_mode == DealMode.newContact) ...[
+                    _field(p, _cName, 'Contact name *', 'Rami Qasim'),
+                    _field(
+                      p,
+                      _cPhone,
+                      'Phone * (${widget.defaultCountryCode})',
+                      '552223344',
+                      number: true,
+                      type: TextInputType.phone,
+                    ),
+                    _field(
+                      p,
+                      _cEmail,
+                      'Email',
+                      'optional',
+                      type: TextInputType.emailAddress,
+                    ),
+                  ],
+
+                  // ── Stage (deal stages بس) ──
+                  const _FieldLabel('Deal stage *'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final s in widget.dealStages)
+                        ChoiceChip(
+                          label: Text(s.name),
+                          selected: _stage?.id == s.id,
+                          onSelected: (_) => setState(() => _stage = s),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+
+                  // ── Deal details ──
+                  const _FieldLabel('Project *'),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: DropdownButtonFormField<String>(
+                      value: _projectId,
+                      isExpanded: true,
+                      dropdownColor: p.surface,
+                      style: TextStyle(color: p.text, fontSize: 14.5),
+                      decoration: _fieldDecoration(
+                        p,
+                        hint: 'Select project',
+                        icon: Icons.apartment_rounded,
+                      ),
+                      items: [
+                        for (final pr in widget.projects)
+                          DropdownMenuItem(
+                            value: pr.id,
+                            child: Text(
+                              pr.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (v) => setState(() => _projectId = v),
+                    ),
+                  ),
+                  _field(p, _price, 'Unit price *', '2000000', number: true),
+                  _field(p, _unitType, 'Unit type *', '3BR / Apartment'),
+                  _field(p, _unitNumber, 'Unit number *', 'B-305'),
+                  _field(
+                    p,
+                    _commission,
+                    'Company commission % *',
+                    '3',
+                    number: true,
+                  ),
+                  _field(p, _cashback, 'Cashback % *', '2', number: true),
+                  _field(p, _paid, 'Amount paid', '100000', number: true),
+                  const _FieldLabel('Closed at'),
+                  _DateTile(
+                    icon: Icons.event_rounded,
+                    text: _closedAt == null ? 'Now' : _fmtDate(_closedAt!),
+                    onTap: () async {
+                      final d = await showDatePicker(
+                        context: context,
+                        initialDate: _closedAt ?? DateTime.now(),
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2050),
+                      );
+                      if (d != null) setState(() => _closedAt = d);
+                    },
+                    onClear: _closedAt == null
+                        ? null
+                        : () => setState(() => _closedAt = null),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          _PrimaryButton(
+            label: ok ? 'Add deal' : 'Fill the required fields',
+            onPressed: ok ? _submit : null,
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 // ─────────────────────────────────────────────
@@ -578,10 +916,29 @@ class _AssignSheet extends StatefulWidget {
   final int count;
   final bool showHistoryOptions;
   final List<String> currentIds;
+  final List<StageOpt> stages; // 👈
+  final bool allowTeamLeader;
+  final String? teamOwnerId;
+  final bool teamOwnerIsManager;
+  final bool allowResetCreationDate;
+  final String? teamOwnerName;
+  final Map<String, String> currentNames;
+  final bool allowAddToCurrent; // 👈
+  final bool useUserLookup;
+
   const _AssignSheet({
     required this.count,
     this.showHistoryOptions = false,
     this.currentIds = const [],
+    this.stages = const [], // 👈
+    this.allowTeamLeader = true,
+    this.teamOwnerId,
+    this.teamOwnerIsManager = false,
+    this.allowResetCreationDate = true,
+    this.teamOwnerName,
+    this.currentNames = const {},
+    this.allowAddToCurrent = true, // 👈
+    this.useUserLookup = false,
   });
 
   @override
@@ -591,7 +948,9 @@ class _AssignSheet extends StatefulWidget {
 class _AssignSheetState extends State<_AssignSheet> {
   late final Set<String> _initial = widget.currentIds.toSet();
   // ... باقي الحقول زي ما هي
-  AssignTarget? _target;
+  late AssignTarget? _target = widget.allowTeamLeader
+      ? null
+      : AssignTarget.salesman;
   final Set<String> _picked = {};
   bool _replace = true;
   final TextEditingController _search = TextEditingController();
@@ -600,6 +959,21 @@ class _AssignSheetState extends State<_AssignSheet> {
   bool _clearHistory = false;
   bool _resetCreation = false;
   DateTime _creationDate = DateTime.now();
+  // 4) _AssignSheetState: جنب _creationDate
+  bool _changeStage = false;
+  StageOpt? _stage;
+
+  List<StageOpt> get _stageOptions =>
+      widget.stages.where((s) => !s.isDeal).toList();
+
+  StageOpt? get _freshStage {
+    for (final s in _stageOptions) {
+      if (s.name.toLowerCase().replaceAll(RegExp(r'[\s_\-]'), '') == 'fresh') {
+        return s;
+      }
+    }
+    return null;
+  }
 
   Future<void> _pickCreationDate() async {
     final now = DateTime.now();
@@ -644,13 +1018,11 @@ class _AssignSheetState extends State<_AssignSheet> {
   }
 
   /// Replace: الحاليين معلّمين تلقائياً. Add: الاختيار فاضي.
+  /// الـ current معلّمين تلقائياً في Replace و Add
   void _resetPicked() {
-    _picked.clear();
-    if (_replace) {
-      _picked.addAll(
-        _source.where((p) => _initial.contains(p.id)).map((p) => p.id),
-      );
-    }
+    _picked
+      ..clear()
+      ..addAll(_source.where((p) => _initial.contains(p.id)).map((p) => p.id));
   }
 
   Future<void> _load() async {
@@ -659,26 +1031,97 @@ class _AssignSheetState extends State<_AssignSheet> {
       _error = null;
     });
     try {
-      final r = await AuthService().getAllUsers();
-      final users = (r['data'] as List? ?? [])
-          .whereType<Map>()
-          .map((e) => UserModel.fromJson(Map<String, dynamic>.from(e)))
-          .where((u) => u.id != null && u.active)
-          .toList();
-
-      LeadPerson toPerson(UserModel u) => LeadPerson(
-        u.id!,
-        u.fullName.isEmpty ? (u.email ?? 'Unnamed') : u.fullName,
-        '${u.role}',
-      );
       int byName(LeadPerson a, LeadPerson b) =>
           a.name.toLowerCase().compareTo(b.name.toLowerCase());
 
-      _salesmen = users.where((u) => u.role == 'Sales').map(toPerson).toList()
-        ..sort(byName);
-      _leaders =
-          users.where((u) => u.role == 'Team Leader').map(toPerson).toList()
-            ..sort(byName);
+      if (widget.teamOwnerId != null) {
+        // مانجر / تيم ليدر: فريقه بس
+        final team = await UsersLookupService().myTeam(
+          isManager: widget.teamOwnerIsManager,
+          userId: widget.teamOwnerId!,
+        );
+        LeadPerson toPerson(LookupUser u) => LeadPerson(
+          u.id,
+          u.name.isEmpty ? (u.email.isEmpty ? 'Unnamed' : u.email) : u.name,
+          u.role,
+        );
+        final sales =
+            team
+                .where((u) => u.role == 'Sales' && u.id != widget.teamOwnerId)
+                .map(toPerson)
+                .toList()
+              ..sort(byName);
+        final ownerName = (widget.teamOwnerName ?? '').trim();
+        _salesmen = [
+          // التيم ليدر والمانجر الاتنين يقدروا يعملوا assign لنفسهم
+          LeadPerson(
+            widget.teamOwnerId!,
+            ownerName.isEmpty ? 'Me' : '$ownerName (me)',
+            widget.teamOwnerIsManager ? 'Manager' : 'Team Leader',
+          ),
+          ...sales,
+        ];
+        _leaders = widget.allowTeamLeader
+            ? (team.where((u) => u.role == 'Team Leader').map(toPerson).toList()
+                ..sort(byName))
+            : <LeadPerson>[];
+      } else if (widget.useUserLookup) {
+        // ماركتر: سيلز وتيم ليدرز بس
+        final users = await UsersLookupService().lookupAll(
+          roles: const ['Sales', 'Sales Manager', 'Team Leader'], // 👈
+          isActive: true,
+        );
+        LeadPerson toPerson(LookupUser u) => LeadPerson(
+          u.id,
+          u.name.isEmpty ? (u.email.isEmpty ? 'Unnamed' : u.email) : u.name,
+          u.role,
+        );
+        _salesmen =
+            users
+                .where(
+                  (u) => u.role == 'Sales' || u.role == 'Sales Manager',
+                ) // 👈
+                .map(toPerson)
+                .toList()
+              ..sort(byName);
+        _leaders =
+            users.where((u) => u.role == 'Team Leader').map(toPerson).toList()
+              ..sort(byName);
+      } else {
+        // أدمن: كل اليوزرز (زي ما كان)
+        final r = await AuthService().getAllUsers();
+        final users = (r['data'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => UserModel.fromJson(Map<String, dynamic>.from(e)))
+            .where((u) => u.id != null && u.active)
+            .toList();
+
+        LeadPerson toPerson(UserModel u) => LeadPerson(
+          u.id!,
+          u.fullName.isEmpty ? (u.email ?? 'Unnamed') : u.fullName,
+          '${u.role}',
+        );
+        _salesmen = users.where((u) => u.role == 'Sales').map(toPerson).toList()
+          ..sort(byName);
+        _leaders =
+            users.where((u) => u.role == 'Team Leader').map(toPerson).toList()
+              ..sort(byName);
+      }
+      // السيلز الحاليين اللي مش في القايمة (معطّلين / مش تابعين للتيم ليدر):
+      // نضيفهم عشان يتعلّموا CURRENT ويفضلوا ظاهرين
+      for (final id in widget.currentIds) {
+        final exists =
+            _salesmen.any((p) => p.id == id) || _leaders.any((p) => p.id == id);
+        if (!exists) {
+          _salesmen.add(
+            LeadPerson(
+              id,
+              widget.currentNames[id] ?? 'Current assignee',
+              'Current',
+            ),
+          );
+        }
+      }
     } catch (e) {
       _error = e.toString();
     }
@@ -700,13 +1143,32 @@ class _AssignSheetState extends State<_AssignSheet> {
   void _toggle(LeadPerson person) {
     HapticFeedback.selectionClick();
     setState(() {
+      // Replace → single select
+      if (_replace) {
+        if (_picked.contains(person.id)) {
+          _picked.clear();
+        } else {
+          _picked
+            ..clear()
+            ..add(person.id);
+        }
+        return;
+      }
+
+      // Add → multi select، والـ current ثابتين (مينفعش يتشالوا)
+      if (_initial.contains(person.id)) return;
       if (!_picked.add(person.id)) _picked.remove(person.id);
     });
   }
 
   void _submit() {
-    final people = _source.where((p) => _picked.contains(p.id)).toList();
-
+    // Add → الجداد بس (الـ current موجودين أصلاً)، Replace → الاختيار كله
+    final people = _source
+        .where(
+          (p) =>
+              _picked.contains(p.id) && (_replace || !_initial.contains(p.id)),
+        )
+        .toList();
     final now = DateTime.now().subtract(const Duration(minutes: 1));
     final date = _creationDate.isAfter(now) ? now : _creationDate;
 
@@ -714,10 +1176,13 @@ class _AssignSheetState extends State<_AssignSheet> {
       AssignResult(
         target: _target!,
         people: people,
-        replace: _replace,
+        replace: widget.allowAddToCurrent ? _replace : true, // 👈
         clearHistory: _clearHistory,
-        resetCreationDate: _resetCreation,
-        creationDate: _resetCreation ? date : null,
+        resetCreationDate: widget.allowResetCreationDate && _resetCreation,
+        creationDate: (widget.allowResetCreationDate && _resetCreation)
+            ? date
+            : null,
+        stage: _changeStage ? _stage : null, // 👈
       ),
     );
   }
@@ -740,7 +1205,9 @@ class _AssignSheetState extends State<_AssignSheet> {
     return _SheetFrame(
       title: title,
       subtitle: subtitle,
-      onBack: _target == null ? null : () => setState(() => _target = null),
+      onBack: (_target == null || !widget.allowTeamLeader)
+          ? null
+          : () => setState(() => _target = null),
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 220),
         child: _target == null
@@ -806,14 +1273,21 @@ class _AssignSheetState extends State<_AssignSheet> {
         .where((e) => _initial.contains(e.id))
         .map((e) => e.id)
         .toSet();
-    final unchanged =
-        _replace &&
-        base.isNotEmpty &&
-        _picked.length == base.length &&
-        _picked.containsAll(base);
+    // 6) _buildPicker: بدّل unchanged وضيف stageMissing
+    final newCount = _picked.where((id) => !base.contains(id)).length;
+
+    final unchanged = _replace
+        ? (!_changeStage &&
+              base.isNotEmpty &&
+              _picked.length == base.length &&
+              _picked.containsAll(base))
+        : newCount == 0; // Add: لازم تختار واحد جديد على الأقل
+
+    final stageMissing = _changeStage && _stage == null;
+    final shown = _replace ? n : newCount;
     final noun = _isTeamLeader
-        ? (n == 1 ? 'team leader' : 'team leaders')
-        : (n == 1 ? 'salesman' : 'salesmen');
+        ? (shown == 1 ? 'team leader' : 'team leaders')
+        : (shown == 1 ? 'salesman' : 'salesmen');
 
     return Column(
       key: const ValueKey('picker'),
@@ -831,71 +1305,162 @@ class _AssignSheetState extends State<_AssignSheet> {
           ),
         ),
         const SizedBox(height: 12),
-        _Segmented(
-          labels: const ['Replace current', 'Add to current'],
-          index: _replace ? 0 : 1,
-          onChanged: (i) => setState(() {
-            _replace = i == 0;
-            _resetPicked();
-          }),
-        ),
-        const SizedBox(height: 12),
-        Flexible(
+        // غير الأدمن مفيش عنده Add to current، فمفيش داعي للتبديل
+        if (widget.allowAddToCurrent) ...[
+          _Segmented(
+            labels: const ['Replace current', 'Add to current'],
+            index: _replace ? 0 : 1,
+            onChanged: (i) => setState(() {
+              _replace = i == 0;
+              _resetPicked();
+            }),
+          ),
+          const SizedBox(height: 12),
+        ],
+        // ارتفاع الصف ≈ 66 (12+42+12) + 8 مسافة → 4 صفوف ≈ 4*66 + 3*8 = 288
+        // لو القايمة أقل من 4 بتاخد حجمها، ولو أكتر بتسكرول جوه المساحة دي بس
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 288),
           child: list.isEmpty
               ? Padding(
                   padding: const EdgeInsets.symmetric(vertical: 28),
-                  child: Text(
-                    'No results',
-                    style: TextStyle(color: p.sub, fontSize: 13.5),
+                  child: Center(
+                    child: Text(
+                      'No results',
+                      style: TextStyle(color: p.sub, fontSize: 13.5),
+                    ),
                   ),
                 )
-              : ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: list.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (_, i) => _PersonRow(
-                    person: list[i],
-                    selected: _picked.contains(list[i].id),
-                    current: _initial.contains(list[i].id),
-                    onTap: () => _toggle(list[i]),
+              : Scrollbar(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    physics: const ClampingScrollPhysics(),
+                    itemCount: list.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (_, i) => _PersonRow(
+                      person: list[i],
+                      selected: _picked.contains(list[i].id),
+                      current: _initial.contains(list[i].id),
+                      onTap: () => _toggle(list[i]),
+                    ),
                   ),
                 ),
         ),
         // ── Admin only ──
-        if (widget.showHistoryOptions) ...[
-          const SizedBox(height: 12),
-          _SwitchTile(
-            title: 'Clear history',
-            subtitle: 'Remove the lead\'s previous activity history',
-            value: _clearHistory,
-            onChanged: (v) => setState(() => _clearHistory = v),
-          ),
-          const SizedBox(height: 8),
-          _SwitchTile(
-            title: 'Reset creation date',
-            subtitle: 'Set a new creation date for the lead',
-            value: _resetCreation,
-            onChanged: (v) => setState(() => _resetCreation = v),
-          ),
-          if (_resetCreation) ...[
-            const SizedBox(height: 8),
-            _DateTile(
-              icon: Icons.event_available_rounded,
-              // التاريخ + الساعة والدقيقة
-              text:
-                  '${_fmtDate(_creationDate)}  ${TimeOfDay.fromDateTime(_creationDate).format(context)}',
-              onTap: _pickCreationDate,
+        if (widget.showHistoryOptions)
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  const SizedBox(height: 12),
+                  _SwitchTile(
+                    title: 'Clear history',
+                    subtitle: 'Remove the lead\'s previous activity history',
+                    value: _clearHistory,
+                    onChanged: (v) => setState(() => _clearHistory = v),
+                  ),
+                  const SizedBox(height: 8),
+                  if (widget.allowResetCreationDate) ...[
+                    const SizedBox(height: 8),
+                    _SwitchTile(
+                      title: 'Reset creation date',
+                      subtitle: 'Set a new creation date for the lead',
+                      value: _resetCreation,
+                      onChanged: (v) => setState(() => _resetCreation = v),
+                    ),
+                    if (_resetCreation) ...[
+                      const SizedBox(height: 8),
+                      _DateTile(
+                        icon: Icons.event_available_rounded,
+                        text:
+                            '${_fmtDate(_creationDate)}  ${TimeOfDay.fromDateTime(_creationDate).format(context)}',
+                        onTap: _pickCreationDate,
+                      ),
+                    ],
+                  ],
+                  if (_stageOptions.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    _SwitchTile(
+                      title: 'Change stage with assign',
+                      subtitle: 'Optional, e.g. assign as Fresh',
+                      value: _changeStage,
+                      onChanged: (v) => setState(() {
+                        _changeStage = v;
+                        _stage = v ? (_stage ?? _freshStage) : null;
+                      }),
+                    ),
+                    if (_changeStage) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final s in _stageOptions)
+                            GestureDetector(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                setState(() => _stage = s);
+                              },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _stage?.id == s.id
+                                      ? s.color.withOpacity(0.12)
+                                      : p.tint,
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: _stage?.id == s.id
+                                        ? s.color
+                                        : Colors.transparent,
+                                    width: 1.5,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: BoxDecoration(
+                                        color: s.color,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      s.name,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.text,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ],
+              ),
             ),
-          ],
-        ],
+          ),
         const SizedBox(height: 14),
         _PrimaryButton(
-          label: n == 0
+          label: shown == 0
               ? 'Select at least one'
+              : stageMissing
+              ? 'Select a stage'
               : unchanged
               ? 'No changes'
-              : 'Assign to $n $noun',
-          onPressed: (n == 0 || unchanged) ? null : _submit,
+              : 'Assign to $shown $noun${_changeStage ? ' + ${_stage!.name}' : ''}',
+          onPressed: (shown == 0 || unchanged || stageMissing) ? null : _submit,
         ),
       ],
     );
@@ -1094,11 +1659,14 @@ class _StageSheet extends StatefulWidget {
   final List<StageOpt> stages;
   final String? currentStageId;
   final List<({String id, String name})> projects;
+  final bool dealOnly; // 👈
+
   const _StageSheet({
     required this.count,
     required this.stages,
     this.currentStageId,
     this.projects = const [],
+    this.dealOnly = false, // 👈
   });
 
   @override
@@ -1117,7 +1685,22 @@ class _StageSheetState extends State<_StageSheet> {
   final _commission = TextEditingController();
   final _cashback = TextEditingController();
   final _paid = TextEditingController();
+  final _cName = TextEditingController();
+  final _cPhone = TextEditingController();
+
   DateTime? _closedAt; // اختياري (null = دلوقتي)
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.dealOnly && widget.stages.isNotEmpty) {
+      _picked = widget.stages.firstWhere(
+        (s) => s.id == widget.currentStageId,
+        orElse: () => widget.stages.first,
+      );
+    }
+  }
+
   @override
   void dispose() {
     for (final c in [
@@ -1128,6 +1711,7 @@ class _StageSheetState extends State<_StageSheet> {
       _commission,
       _cashback,
       _paid,
+      _cName, _cPhone, // 👈
     ]) {
       c.dispose();
     }
@@ -1141,7 +1725,9 @@ class _StageSheetState extends State<_StageSheet> {
       _projectId != null &&
       (_n(_price) ?? 0) > 0 &&
       _unitType.text.trim().isNotEmpty &&
-      _unitNumber.text.trim().isNotEmpty;
+      _unitNumber.text.trim().isNotEmpty &&
+      _n(_commission) != null && // 👈
+      _n(_cashback) != null; // 👈
 
   // Done Deal لازم lead واحد
   bool get _dealBlocked => _isDeal && widget.count > 1;
@@ -1163,10 +1749,13 @@ class _StageSheetState extends State<_StageSheet> {
       'unitPrice': _n(_price),
       'unitType': _unitType.text.trim(),
       'unitNumber': _unitNumber.text.trim(),
-      if (_n(_commission) != null) 'companyCommissionRatio': _n(_commission),
-      if (_n(_cashback) != null) 'cashbackRatio': _n(_cashback),
+      'companyCommissionRatio': _n(_commission), // 👈 إجباري دلوقتي
+      'cashbackRatio': _n(_cashback), // 👈
       if (_n(_paid) != null) 'amountPaid': _n(_paid),
       if (_closedAt != null) 'closedAt': _closedAt!.toUtc().toIso8601String(),
+      // 👈 الـ contact (نفس أسماء الحقول اللي بتتعرض في كارت الـ deal)
+      if (_cName.text.trim().isNotEmpty) 'contactName': _cName.text.trim(),
+      if (_cPhone.text.trim().isNotEmpty) 'contactPhone': _cPhone.text.trim(),
     };
   }
 

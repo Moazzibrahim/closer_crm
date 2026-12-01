@@ -1,9 +1,10 @@
 // leads_service.dart
 // كل عمليات الـ Leads: قايمة بفلاتر، إنشاء، تعديل، stage، تعيين، bulk، deals، export.
+// ignore_for_file: unused_field
+
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_application_1/core/constants/api_constants.dart';
 import 'package:flutter_application_1/core/utils/dio_client.dart';
 import 'package:flutter_application_1/features/leads/providers/admin_leads_filter_service.dart';
@@ -91,18 +92,6 @@ class LeadsService {
     }
   }
 
-  Future<void> _notifyAssigned() async {
-    try {
-      final result = await _notifications
-          .sendTest(); // 👈 بدّلها بـ endpoint الإرسال الحقيقي لما يتوفر
-      for (final e in result.errors) {
-        debugPrint('Push error: ${e.code} - ${e.message}');
-      }
-    } catch (e) {
-      debugPrint('Assign notification failed: $e');
-    }
-  }
-
   /// mode: replace | add | remove
   /// notify=false بيستخدمه bulkAssign عشان يبعت إشعار واحد بس
   Future<Map<String, dynamic>> assign(
@@ -118,7 +107,7 @@ class LeadsService {
           data: {'sales': salesIds, 'mode': mode},
         ),
       );
-      if (notify && mode != 'remove') unawaited(_notifyAssigned());
+      // if (notify && mode != 'remove') unawaited(_notifyAssigned());
       return res;
     } catch (e) {
       throw DioClient.parse(e);
@@ -149,11 +138,32 @@ class LeadsService {
           ),
         );
       }
-      if (mode != 'remove') unawaited(_notifyAssigned()); // إشعار واحد بس
+      // if (mode != 'remove') unawaited(_notifyAssigned()); // إشعار واحد بس
       return res;
     } catch (e) {
       throw DioClient.parse(e);
     }
+  }
+
+  /// request واحد: assign + stage + resetDate + clearHistory على كل الـ leads
+  Future<Map<String, dynamic>> bulkAssignActions(
+    List<String> leadIds, {
+    required List<String> salesIds,
+    String mode = 'add', // replace | add
+    String assignedAs = 'sales', // 'sales' أو team leader (اتأكد من القيمة)
+    String? stageId, // قيمة واحدة مش ليست
+    DateTime? resetDate,
+    String? clearHistoryNotes,
+  }) async {
+    final res = await bulkActions(leadIds, {
+      'assign': {'sales': salesIds, 'mode': mode, 'assignedAs': assignedAs},
+      'stage': ?stageId, // بتتبعت بس لو اتحددت
+      if (resetDate != null) 'resetDate': resetDate.toUtc().toIso8601String(),
+      if (clearHistoryNotes != null)
+        'clearHistory': {'notes': clearHistoryNotes},
+    });
+    // unawaited(_notifyAssigned()); // إشعار واحد
+    return res;
   }
 
   /// mode: replace | add | remove
@@ -304,13 +314,28 @@ class LeadsService {
 
   // ---------------- Deals ----------------
 
-  Future<Map<String, dynamic>> makeDeal(
-    String leadId,
-    Map<String, dynamic> deal,
-  ) async {
-    // deal: project, unitPrice, unitType, unitNumber, companyCommissionRatio, cashbackRatio, amountPaid, closedAt?
+  /// POST /Leads/:id/deals
+  /// mode: 'merge' (نفس الليد) | 'newContact' (ليد جديد linked)
+  /// الرد: data = الليد الأصلي، newLead = الجديد (في newContact بس)
+  Future<Map<String, dynamic>> addDeal(
+    String leadId, {
+    required String mode,
+    required String stageId,
+    required Map<String, dynamic> deal,
+    Map<String, dynamic>? contact, // مطلوب في newContact
+  }) async {
     try {
-      return _map(await _dio.post(Endpoints.leadDeals(leadId), data: deal));
+      return _map(
+        await _dio.post(
+          Endpoints.leadDeals(leadId),
+          data: {
+            'mode': mode,
+            'stage': stageId,
+            'deal': deal,
+            'contact': ?contact, // نفس syntax الـ null-aware اللي بتستخدمه
+          },
+        ),
+      );
     } catch (e) {
       throw DioClient.parse(e);
     }
@@ -324,7 +349,7 @@ class LeadsService {
     // الـ collection بيستخدم POST للتعديل — لو الباك عندك PUT/PATCH غيّر السطر ده
     try {
       return _map(
-        await _dio.post(Endpoints.leadDeal(leadId, dealId), data: fields),
+        await _dio.patch(Endpoints.leadDeal(leadId, dealId), data: fields),
       );
     } catch (e) {
       throw DioClient.parse(e);

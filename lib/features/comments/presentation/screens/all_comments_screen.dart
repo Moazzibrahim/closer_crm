@@ -1,4 +1,4 @@
-// ignore_for_file: deprecated_member_use, unnecessary_underscores
+// ignore_for_file: deprecated_member_use, unnecessary_underscores, deprecated_member_use_from_same_package
 import 'package:flutter/material.dart';
 import 'package:flutter_application_1/app/theme/app_colors.dart';
 import 'package:flutter_application_1/features/comments/data/all_comments_model.dart';
@@ -108,8 +108,8 @@ class _AllCommentsScreenState extends State<AllCommentsScreen> {
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: t.dark
-                      ? [const Color(0xFF1A1F2E), AppColors.navy]
-                      : [AppColors.navy, AppColors.navyLight],
+                      ? [const Color(0xFF1A1F2E), const Color(0xFF1A1F2E)]
+                      : [const Color(0xFF1A1F2E), const Color(0xFF1A1F2E)],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
@@ -158,7 +158,7 @@ class _AllCommentsScreenState extends State<AllCommentsScreen> {
                       '${_list.length}',
                       style: const TextStyle(
                         fontWeight: FontWeight.w800,
-                        color: AppColors.navy,
+                        color: AppColors.bg,
                       ),
                     ),
                   ),
@@ -223,8 +223,8 @@ class _AllCommentsScreenState extends State<AllCommentsScreen> {
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
                   decoration: BoxDecoration(
-                    color: t.card,
-                    border: Border(top: BorderSide(color: t.border)),
+                    // color: t.card,
+                    // border: Border(top: BorderSide(color: t.border)),
                   ),
                   child: LdBottomBtn(
                     icon: Icons.add_comment_rounded,

@@ -13,6 +13,7 @@ import 'package:flutter_application_1/features/crud/data/projects_model.dart';
 import 'package:flutter_application_1/features/crud/data/stages_model.dart';
 import 'package:flutter_application_1/features/crud/data/users_model.dart';
 import 'package:flutter_application_1/features/crud/providers/crud_service.dart';
+import 'package:flutter_application_1/features/crud/providers/users_lookup_service.dart';
 // ⚠️ عدّل المسار ده لمكان leads_service.dart عندك
 import 'package:flutter_application_1/features/leads/providers/leads_service.dart';
 import 'package:country_picker/country_picker.dart';
@@ -64,14 +65,16 @@ class _QARow {
 // ─────────────────────────────────────────────
 class CreateLeadScreen extends StatefulWidget {
   final bool isAdmin;
-  final String? fixedSalesId; // 👈 للسيلز: الليد على نفسه ومفيش dropdown
-  final String? teamLeaderId; // 👈 للتيم ليدر: يشوف نفسه + فريقه بس
+  final String? fixedSalesId;
+  final String? teamLeaderId; // للتيم ليدر / المانجر: نفسه + فريقه
+  final bool teamOwnerIsManager; // 👈 جديد
 
   const CreateLeadScreen({
     super.key,
     this.isAdmin = false,
     this.fixedSalesId,
     this.teamLeaderId,
+    this.teamOwnerIsManager = false, // 👈
   });
 
   @override
@@ -138,6 +141,9 @@ class _CreateLeadScreenState extends State<CreateLeadScreen> {
     super.dispose();
   }
 
+  String _userLabel(LookupUser u) => u.name.isEmpty
+      ? (u.email.isEmpty ? 'Unnamed' : u.email)
+      : '${u.name}  •  ${u.role}';
   // ---------- Lookups ----------
   Future<void> _loadLookups() async {
     setState(() {
@@ -149,6 +155,7 @@ class _CreateLeadScreenState extends State<CreateLeadScreen> {
           CrudService(path).getAll(params: {'limit': 200});
 
       final needUsers = widget.fixedSalesId == null;
+      final isTL = widget.teamLeaderId != null;
 
       final r = await Future.wait<Map<String, dynamic>>([
         get(Endpoints.projects),
@@ -156,7 +163,7 @@ class _CreateLeadScreenState extends State<CreateLeadScreen> {
         get(Endpoints.channels),
         get(Endpoints.communicationWays),
         get(Endpoints.stages),
-        if (needUsers) AuthService().getAllUsers(),
+        // if (needUsers && !isTL) AuthService().getAllUsers(),
       ]);
 
       int byLabel(_Opt a, _Opt b) =>
@@ -195,34 +202,72 @@ class _CreateLeadScreenState extends State<CreateLeadScreen> {
           .toList();
       // الـ Sales: Sales + Team Leader بس (الـ active منهم)
       if (needUsers) {
-        final tlId = widget.teamLeaderId;
-        _salesOpts =
-            (r[5]['data'] as List? ?? [])
-                .whereType<Map>()
-                .map((e) => UserModel.fromJson(Map<String, dynamic>.from(e)))
-                .where((u) {
-                  if (u.id == null || !u.active) return false;
-                  if (u.role != 'Sales' && u.role != 'Team Leader') {
-                    return false;
-                  }
-                  // التيم ليدر: نفسه + اللي تحته بس
-                  if (tlId != null) {
-                    return u.id == tlId || u.teamLeaderId == tlId;
-                  }
-                  return true;
-                })
-                .map(
-                  (u) => _Opt(
-                    u.id!,
-                    u.fullName.isEmpty
-                        ? (u.email ?? 'Unnamed')
-                        : '${u.fullName}  •  ${u.role}',
-                  ),
+        final lookup = UsersLookupService();
+
+        if (isTL) {
+          // Team Leader / Manager: self + own team
+          final ownerId = widget.teamLeaderId!;
+          final isMgr = widget.teamOwnerIsManager;
+          final team = await lookup.myTeam(isManager: isMgr, userId: ownerId);
+
+          _salesOpts = [
+            _Opt(ownerId, 'Me  •  ${isMgr ? 'Manager' : 'Team Leader'}'),
+            ...team
+                .where(
+                  (u) =>
+                      u.id != ownerId &&
+                      (u.role == 'Sales' || (isMgr && u.role == 'Team Leader')),
                 )
-                .toList()
-              ..sort(byLabel);
+                .map((u) => _Opt(u.id, _userLabel(u))),
+          ]..sort(byLabel);
+        } else {
+          // Everyone else (admin, marketer, ...): Sales + Team Leaders
+          List<_Opt> opts = [];
+
+          if (widget.isAdmin) {
+            // Admin only: /auth/All
+            try {
+              final res = await AuthService().getAllUsers();
+              opts = (res['data'] as List? ?? [])
+                  .whereType<Map>()
+                  .map((e) => UserModel.fromJson(Map<String, dynamic>.from(e)))
+                  .where(
+                    (u) =>
+                        u.id != null &&
+                        u.active &&
+                        (u.role == 'Sales' ||
+                            u.role == 'Team Leader' ||
+                            u.role == 'Sales Manager'),
+                  )
+                  .map(
+                    (u) => _Opt(
+                      u.id!,
+                      u.fullName.isEmpty
+                          ? (u.email ?? 'Unnamed')
+                          : '${u.fullName}  •  ${u.role}',
+                    ),
+                  )
+                  .toList();
+            } catch (e) {
+              debugPrint('getAllUsers failed, falling back to lookup: $e');
+            }
+          }
+
+          // Non-admin, or admin fallback
+          if (opts.isEmpty) {
+            final users = await lookup.lookupAll(
+              roles: const ['Sales', 'Team Leader', 'Sales Manager'],
+              isActive: true,
+            );
+            opts = users.map((u) => _Opt(u.id, _userLabel(u))).toList();
+          }
+
+          _salesOpts = opts..sort(byLabel);
+        }
       }
     } catch (e) {
+      debugPrint('LOOKUPS ERROR: $e');
+
       _error = e.toString();
     }
     if (mounted) setState(() => _loading = false);

@@ -1,4 +1,4 @@
-// ignore_for_file: deprecated_member_use, unnecessary_underscores
+// ignore_for_file: deprecated_member_use, unnecessary_underscores, deprecated_member_use_from_same_package
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -10,6 +10,7 @@ import 'package:flutter_application_1/core/widgets/lead_card_widget.dart';
 import 'package:flutter_application_1/features/comments/presentation/widgets/lead_comment_sheet.dart';
 import 'package:flutter_application_1/features/crud/data/stages_model.dart';
 import 'package:flutter_application_1/features/crud/providers/crud_service.dart';
+import 'package:flutter_application_1/features/crud/providers/users_lookup_service.dart';
 import 'package:flutter_application_1/features/leads/presentation/screens/lead_details_screen_master.dart';
 import 'package:flutter_application_1/features/leads/presentation/widgets/lead_details_widget.dart';
 import 'package:flutter_application_1/features/leads/presentation/widgets/lead_filter_sheet.dart';
@@ -24,6 +25,12 @@ class LeadsScreen extends StatefulWidget {
   final LeadDetailsConfig detailsConfig; // صلاحيات صفحة التفاصيل
   final bool canAssign, canChangeStage, canDelete;
   final String defaultSort;
+  final bool allowAssignTeamLeader;
+  final String? teamOwnerId;
+  final bool teamOwnerIsManager;
+  final bool canResetCreationDate;
+  final String? teamOwnerName;
+  final bool useUserLookup;
 
   const LeadsScreen({
     super.key,
@@ -34,6 +41,12 @@ class LeadsScreen extends StatefulWidget {
     this.canChangeStage = true,
     this.canDelete = true, // delete + trash + restore
     this.defaultSort = '-createdAt',
+    this.allowAssignTeamLeader = true,
+    this.teamOwnerId,
+    this.teamOwnerIsManager = false,
+    this.canResetCreationDate = true,
+    this.useUserLookup = false,
+    this.teamOwnerName,
   });
 
   @override
@@ -118,7 +131,52 @@ class LeadsScreenState extends State<LeadsScreen> {
       name.toLowerCase().replaceAll(RegExp(r'[\s_\-]'), '') == 'donedeal';
 
   Future<void> _loadFilterOptions() async {
-    final o = await LeadFilterOptions.load(includeUsers: !widget.myLeads);
+    // لو فيه teamOwnerId (تيم ليدر / مانجر) مش هنجيب كل اليوزرز
+    final scoped = widget.teamOwnerId != null && !widget.myLeads;
+    final o = await LeadFilterOptions.load(
+      includeUsers: !widget.myLeads && !scoped,
+      useLookup: widget.useUserLookup,
+    );
+
+    if (scoped) {
+      try {
+        final team = await UsersLookupService().myTeam(
+          isManager: widget.teamOwnerIsManager,
+          userId: widget.teamOwnerId!,
+        );
+        String nameOf(LookupUser u) =>
+            u.name.isEmpty ? (u.email.isEmpty ? 'Unnamed' : u.email) : u.name;
+        // نفس قايمة الـ assign sheet: التيم ليدر نفسه + السيلز بتوعه
+        final mine = <Opt>[
+          // المانجر والتيم ليدر الاتنين ممكن يكون معاهم ليدز، فنضيف نفسه في الحالتين
+          Opt(
+            widget.teamOwnerId!,
+            (widget.teamOwnerName ?? '').trim().isEmpty
+                ? 'Me'
+                : '${widget.teamOwnerName} (me)',
+          ),
+          ...team
+              .where(
+                (u) =>
+                    u.id != widget.teamOwnerId &&
+                    (u.role == 'Sales' ||
+                        (widget.teamOwnerIsManager && u.role == 'Team Leader')),
+              )
+              .map(
+                (u) => Opt(
+                  u.id,
+                  u.role == 'Team Leader' ? '${nameOf(u)} (TL)' : nameOf(u),
+                ),
+              ),
+        ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        o['sales'] = mine;
+        o['assignedFrom'] = mine; // مش هيشوف يوزرز برا فريقه
+        o['assignedTo'] = mine; // 👈 نفس السيلز بتوع from
+      } catch (e) {
+        debugPrint('filter: failed to load team: $e');
+      }
+    }
+
     if (mounted) setState(() => _opts = o);
   }
 
@@ -151,7 +209,11 @@ class LeadsScreenState extends State<LeadsScreen> {
       }
       _selected.clear();
     });
-    _c.apply((f) => f.stages = _stageIds.toList());
+    _c.apply((f) {
+      f.stages = _stageIds.toList();
+      f.noStage = false; // 👈
+      f.fresh = false; // 👈
+    });
   }
 
   Future<void> _openFilters() async {
@@ -161,10 +223,19 @@ class LeadsScreenState extends State<LeadsScreen> {
       opts: _opts,
       fields: widget.myLeads
           ? LeadFilterFields.withoutAssign
-          : LeadFilterFields.all,
+          : widget.teamOwnerId != null
+          ? LeadFilterFields
+                .team // 👈 تيم ليدر / مانجر
+          : LeadFilterFields.all, // 👈 أدمن / ماركتر
     );
     if (r == null) return;
-    setState(_selected.clear);
+    setState(() {
+      _selected.clear();
+      // 👈 الـ chips تعكس الـ stages اللي اختارها من الفلتر
+      _stageIds
+        ..clear()
+        ..addAll(r.stages);
+    });
     await _c.apply((f) => f.copyAdvancedFrom(r));
   }
 
@@ -172,6 +243,18 @@ class LeadsScreenState extends State<LeadsScreen> {
     final f = widget.preset?.copy() ?? LeadsFilters();
     f.sort = widget.defaultSort;
     f.isActive = true;
+
+    // My Leads: الـ endpoint أصلًا بيفلتر باليوزر، فنشيل فلاتر الـ assignment
+    // من الـ preset عشان ما تتحسبش كفلتر نشط (النقطة + عداد Apply)
+    if (widget.myLeads) {
+      f.sales.clear();
+      f.assignedFrom.clear();
+      f.assignedBy.clear();
+      f.assignedTo.clear(); // 👈
+      f.unassigned = false;
+      f.toDistribute = false;
+      f.assignDateFrom = f.assignDateTo = null;
+    }
     return f;
   }
 
@@ -198,13 +281,49 @@ class LeadsScreenState extends State<LeadsScreen> {
 
   void _clearSelection() => setState(_selected.clear);
 
-  void _selectAll() => setState(() {
-    if (_selected.length == _c.items.length) {
-      _selected.clear();
-    } else {
-      _selected.addAll(_c.items.map((e) => e.id));
+  bool _selectingAll = false;
+
+  Future<void> _selectAll() async {
+    if (_selectingAll) return;
+    debugPrint(
+      'items=${_c.items.length} total=${_c.totalItems} hasMore=${_c.hasMore}',
+    );
+
+    // الكل متحدد → امسح
+    if (_c.totalItems > 0 && _selected.length >= _c.totalItems) {
+      setState(_selected.clear);
+      return;
     }
-  });
+
+    // 👈 كله محمّل فعلاً (بالعدد مش بـ hasMore) → فوري من غير API
+    if (_c.items.length >= _c.totalItems) {
+      setState(
+        () => _selected
+          ..clear()
+          ..addAll(_c.items.map((e) => e.id)),
+      );
+      return;
+    }
+
+    // فيه أكتر من المحمّل → حدد المحمّل فوراً وهات الباقي
+    setState(() {
+      _selected.addAll(_c.items.map((e) => e.id));
+      _selectingAll = true;
+    });
+    try {
+      final ids = await _c.fetchAllIds();
+      if (!mounted) return;
+      setState(
+        () => _selected
+          ..clear()
+          ..addAll(ids),
+      );
+    } catch (e) {
+      _toast(e.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _selectingAll = false);
+    }
+  }
 
   String get _countLabel =>
       _selected.length == 1 ? '1 lead' : '${_selected.length} leads';
@@ -242,77 +361,143 @@ class LeadsScreenState extends State<LeadsScreen> {
   Future<void> _onAssign() async {
     if (!widget.canAssign) return;
 
-    // lead واحد بس: نجيب السيلز الحاليين من الـ API عشان تتعلّم بصح
+    // lead واحد بس: نجيب السيلز الحاليين (id + اسم) من الـ API
     var current = <String>[];
+    final names = <String, String>{};
     if (_selected.length == 1) {
       try {
         final raw = ldUnwrapLead(await _svc.getLead(_selected.first));
+        // اطبع كل الـ keys + أي حاجة اسمها فيه sales أو assign
+        debugPrint('assign ALL keys: ${raw.keys.toList().join(', ')}');
+        raw.forEach((k, v) {
+          final key = k.toString().toLowerCase();
+          if (key.contains('sale') ||
+              key.contains('assign') ||
+              key.contains('owner')) {
+            debugPrint('assign [$k] (${v.runtimeType}) = $v');
+          }
+        });
         String? idOf(dynamic u) =>
             (u is Map ? (u['_id'] ?? u['id']) : u)?.toString();
-        final ids = <String>{};
-        for (final s in (raw['sales'] as List? ?? [])) {
-          final id = idOf(s);
-          if (id != null && id.isNotEmpty) ids.add(id);
+        final seen = <String>{};
+        void add(dynamic u) {
+          // الشكل الجديد: { user: {...}, isCurrent, assignedAs } -> نفك الـ wrapper
+          // وجوه الشكل ده نتجاهل اللي isCurrent == false
+          if (u is Map && u['user'] != null) {
+            if (u['isCurrent'] == false) return;
+            u = u['user'];
+          }
+          final id = idOf(u);
+          if (id == null || id.isEmpty) return;
+          seen.add(id);
+          if (u is Map) {
+            final n =
+                (u['fullName'] ??
+                        u['name'] ??
+                        '${u['firstName'] ?? ''} ${u['lastName'] ?? ''}')
+                    .toString()
+                    .trim();
+            if (n.isNotEmpty) names[id] = n;
+          }
         }
+
+        // sales ممكن ييجي List أو عنصر واحد (Map/String) حسب الرول
+        final s = raw['sales'];
+        if (s is List) {
+          s.forEach(add);
+        } else if (s != null) {
+          add(s);
+        }
+
         for (final a in (raw['assignedBy'] as List? ?? []).whereType<Map>()) {
-          if (a['isCurrent'] != true) continue;
-          final id = idOf(a['sales']);
-          if (id != null && id.isNotEmpty) ids.add(id);
+          if (a['isCurrent'] == true) add(a['sales']);
         }
-        current = ids.toList();
-      } catch (_) {}
+        current = seen.toList();
+      } catch (e) {
+        debugPrint('assign: failed to load current sales: $e');
+      }
     }
+    debugPrint('assign: current=$current names=$names');
     if (!mounted) return;
 
     final result = await showAssignSheet(
       context,
       count: _selected.length,
       showHistoryOptions: !widget.myLeads,
-      currentIds: current, // 👈
+      currentIds: current,
+      currentNames: names, // 👈
+      stages: widget.myLeads
+          ? const []
+          : [
+              for (final s in _stages)
+                StageOpt(s.id, s.name, s.color, isDeal: s.isDeal),
+            ],
+      allowTeamLeader: widget.allowAssignTeamLeader,
+      allowResetCreationDate: widget.canResetCreationDate,
+      teamOwnerId: widget.teamOwnerId,
+      teamOwnerName: widget.teamOwnerName,
+      teamOwnerIsManager: widget.teamOwnerIsManager,
+      allowAddToCurrent: widget.teamOwnerId == null,
+      useUserLookup: widget.useUserLookup,
     );
     if (result == null || !mounted) return;
     // ... باقي الدالة زي ما هو
 
-    await _run(() async {
-      final ids = _selected.toList();
+    await _run(
+      () => _svc.bulkAssignActions(
+        _selected.toList(),
+        salesIds: result.salesIds,
+        mode: result.replace ? 'replace' : 'add',
+        assignedAs: result.target == AssignTarget.teamLeader
+            ? 'teamLeader' // ⚠️ اتأكد من القيمة الصح في الباك
+            : 'sales',
+        stageId: result.stage?.id,
+        resetDate: result.resetCreationDate ? result.creationDate : null,
+        clearHistoryNotes: result.clearHistory ? _historyNote : null,
+      ),
+      'Updated assignment for $_countLabel',
+    );
 
-      // الـ history/التاريخ الأول، والـ assign آخر حاجة
-      if (result.clearHistory || result.resetCreationDate) {
-        await Future.wait(
-          ids.map((id) async {
-            if (result.clearHistory) {
-              await _svc.clearHistory(id, notes: _historyNote);
-            }
-            if (result.resetCreationDate) {
-              await _svc.resetCreationDate(
-                id,
-                result.creationDate ?? DateTime.now(),
-                notes: _historyNote,
-              );
-            }
-          }),
-        );
-      }
+    // await _run(() async {
+    //   final ids = _selected.toList();
 
-      // replace (PATCH) بس للـ leads اللي عندها سيلز، الباقي add (POST)
-      final replaceIds = <String>[];
-      final addIds = <String>[];
-      for (final id in ids) {
-        final lead = _c.items.firstWhere((e) => e.id == id);
-        if (result.replace && lead.salesman.isNotEmpty) {
-          replaceIds.add(id);
-        } else {
-          addIds.add(id);
-        }
-      }
+    //   // الـ history/التاريخ الأول، والـ assign آخر حاجة
+    //   if (result.clearHistory || result.resetCreationDate) {
+    //     await Future.wait(
+    //       ids.map((id) async {
+    //         if (result.clearHistory) {
+    //           await _svc.clearHistory(id, notes: _historyNote);
+    //         }
+    //         if (result.resetCreationDate) {
+    //           await _svc.resetCreationDate(
+    //             id,
+    //             result.creationDate ?? DateTime.now(),
+    //             notes: _historyNote,
+    //           );
+    //         }
+    //       }),
+    //     );
+    //   }
 
-      if (replaceIds.isNotEmpty) {
-        await _svc.bulkAssign(replaceIds, result.salesIds, mode: 'replace');
-      }
-      if (addIds.isNotEmpty) {
-        await _svc.bulkAssign(addIds, result.salesIds, mode: 'add');
-      }
-    }, 'Updated assignment for $_countLabel');
+    //   // replace (PATCH) بس للـ leads اللي عندها سيلز، الباقي add (POST)
+    //   final replaceIds = <String>[];
+    //   final addIds = <String>[];
+    //   for (final id in ids) {
+    //     final lead = _c.items.firstWhere((e) => e.id == id);
+    //     if (result.replace && lead.salesman.isNotEmpty) {
+    //       replaceIds.add(id);
+    //     } else {
+    //       addIds.add(id);
+    //     }
+    //   }
+
+    //   if (replaceIds.isNotEmpty) {
+    //     await _svc.bulkAssign(replaceIds, result.salesIds, mode: 'replace');
+    //   }
+    //   if (addIds.isNotEmpty) {
+    //     await _svc.bulkAssign(addIds, result.salesIds, mode: 'add');
+    //   }
+    // }, 'Updated assignment for $_countLabel');
   }
 
   Future<void> _onChangeStage() async {
@@ -468,7 +653,9 @@ class LeadsScreenState extends State<LeadsScreen> {
                             duration: const Duration(milliseconds: 200),
                             child: _SelectionHeader(
                               count: _selected.length,
-                              total: _c.items.length,
+                              total: _c.totalItems, // 👈 بدل _c.items.length
+                              busy: _selectingAll, // 👈 جديد
+
                               onClose: _clearSelection,
                               onSelectAll: _selectAll,
                             ),
@@ -523,7 +710,9 @@ class LeadsScreenState extends State<LeadsScreen> {
                                     label: i == 0 ? 'All' : _stages[i - 1].name,
                                     // All مختارة لما مفيش stages متحددة
                                     selected: id == null
-                                        ? _stageIds.isEmpty
+                                        ? _stageIds.isEmpty &&
+                                              !_c.filters.noStage &&
+                                              !_c.filters.fresh
                                         : _stageIds.contains(id),
                                     dark: dark,
                                     onTap: () => _toggleStage(id),
@@ -660,6 +849,12 @@ class LeadsScreenState extends State<LeadsScreen> {
                         leadId: lead.id,
                         initial: lead,
                         config: widget.detailsConfig,
+                        allowAssignTeamLeader: widget.allowAssignTeamLeader,
+                        teamOwnerId: widget.teamOwnerId,
+                        teamOwnerIsManager: widget.teamOwnerIsManager,
+                        teamOwnerName: widget.teamOwnerName,
+                        canResetCreationDate: widget.canResetCreationDate,
+                        useUserLookup: widget.useUserLookup,
                       ),
                     ),
                   );
@@ -947,7 +1142,7 @@ class _TabPill extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
-                    color: active ? AppColors.navy : inactive,
+                    color: active ? AppColors.background : inactive,
                   ),
                 ),
               ),
@@ -1012,11 +1207,13 @@ class _FilterChip extends StatelessWidget {
 class _SelectionHeader extends StatelessWidget {
   final int count, total;
   final VoidCallback onClose, onSelectAll;
+  final bool busy; // 👈
   const _SelectionHeader({
     required this.count,
     required this.total,
     required this.onClose,
     required this.onSelectAll,
+    this.busy = false,
   });
 
   @override
@@ -1082,14 +1279,20 @@ class _SelectionHeader extends StatelessWidget {
                 ),
               ),
               TextButton.icon(
-                onPressed: onSelectAll,
+                onPressed: busy ? null : onSelectAll,
                 style: TextButton.styleFrom(foregroundColor: AppColors.gold),
-                icon: Icon(
-                  allSelected
-                      ? Icons.deselect_rounded
-                      : Icons.select_all_rounded,
-                  size: 20,
-                ),
+                icon: busy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        allSelected
+                            ? Icons.deselect_rounded
+                            : Icons.select_all_rounded,
+                        size: 20,
+                      ),
                 label: Text(
                   allSelected ? 'Clear' : 'Select all',
                   style: const TextStyle(fontWeight: FontWeight.w700),

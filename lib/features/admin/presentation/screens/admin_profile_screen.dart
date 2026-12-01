@@ -1,7 +1,8 @@
-// ignore_for_file: deprecated_member_use, unused_element_parameter
+// ignore_for_file: deprecated_member_use, unused_element_parameter, deprecated_member_use_from_same_package
 
 import 'package:flutter/material.dart';
 import 'package:flutter_application_1/app/theme/app_colors.dart';
+import 'package:flutter_application_1/features/Reshuffle/presentation/screens/reshuffle_rules_screen.dart';
 import 'package:flutter_application_1/features/auth/presentation/screens/activity_log_screen.dart';
 import 'package:flutter_application_1/features/auth/presentation/screens/login_screen.dart';
 import 'package:flutter_application_1/features/auth/providers/auth_provider.dart';
@@ -18,6 +19,7 @@ import 'package:flutter_application_1/features/crud/presentation/property_type_s
 import 'package:flutter_application_1/features/crud/presentation/regions_screen.dart';
 import 'package:flutter_application_1/features/crud/presentation/stage_type_screen.dart';
 import 'package:flutter_application_1/features/crud/presentation/stages_screen.dart';
+import 'package:flutter_application_1/features/crud/presentation/trash_screen.dart';
 import 'package:flutter_application_1/features/sessions/presentation/sessions_screen.dart';
 import 'package:provider/provider.dart';
 
@@ -34,13 +36,17 @@ import '../../../auth/presentation/screens/my_profile_screen.dart';
 class _MenuItem {
   final String title;
   final IconData icon;
-  final bool danger; // true = لون أحمر (للـ Trash مثلاً)
-
-  // الصفحة اللي هتفتح. لو null بتفتح صفحة placeholder بنفس الاسم.
-  // لما تعمل الصفحة الحقيقية: page: (_) => const CitiesScreen(),
+  final bool danger;
+  final bool adminOnly; // 👈 جديد
   final WidgetBuilder? page;
 
-  const _MenuItem(this.title, this.icon, {this.danger = false, this.page});
+  const _MenuItem(
+    this.title,
+    this.icon, {
+    this.danger = false,
+    this.adminOnly = false, // 👈
+    this.page,
+  });
 }
 
 class _MenuGroup {
@@ -58,25 +64,36 @@ List<_MenuGroup> _groups = [
       Icons.history_rounded,
       page: (_) => const ActivityScreen(),
     ),
-    _MenuItem(
-      'Communication Way',
-      Icons.forum_rounded,
-      page: (_) => const CommunicationWaysScreen(),
-    ),
   ]),
   _MenuGroup('Team', [
     _MenuItem(
       'Users',
       Icons.manage_accounts_rounded,
+      adminOnly: true, // 👈
+
       page: (_) => UsersScreen(),
     ),
     _MenuItem(
       'Sessions',
       Icons.devices_rounded,
+      adminOnly: true, // 👈
       page: (_) => const SessionsScreen(),
     ), // 👈 جديد
   ]),
+  _MenuGroup('Automation', [
+    _MenuItem(
+      'Reshuffle Rules',
+      Icons.shuffle_rounded,
+      adminOnly: true, // 👈
+      page: (_) => const ReshuffleRulesScreen(),
+    ),
+  ]),
   _MenuGroup('CRM Setup', [
+    _MenuItem(
+      'Communication Way',
+      Icons.forum_rounded,
+      page: (_) => const CommunicationWaysScreen(),
+    ),
     _MenuItem(
       'Stages',
       Icons.stacked_line_chart_rounded,
@@ -119,9 +136,15 @@ List<_MenuGroup> _groups = [
     _MenuItem('Regions', Icons.map_rounded, page: (_) => const RegionsScreen()),
     _MenuItem('Areas', Icons.place_rounded, page: (_) => const AreasScreen()),
   ]),
-  // _MenuGroup('Other', [
-  //   _MenuItem('Trash', Icons.delete_outline_rounded, danger: true),
-  // ]),
+  _MenuGroup('Other', [
+    _MenuItem(
+      'Trash',
+      Icons.delete_outline_rounded,
+      danger: true,
+      adminOnly: true, // 👈 الأدمن بس، والـ menu بيخفيه عن باقي الـ roles
+      page: (_) => const TrashScreen(),
+    ),
+  ]),
 ];
 
 // ─────────────────────────────────────────────
@@ -130,9 +153,24 @@ List<_MenuGroup> _groups = [
 class AdminProfileScreen extends StatelessWidget {
   const AdminProfileScreen({super.key});
 
+  // الـ groups المسموحة للـ role الحالي (الجروب الفاضي بيتشال)
+  List<_MenuGroup> _visibleGroups(bool isAdmin) {
+    return [
+      for (final g in _groups)
+        if (g.items.any((i) => isAdmin || !i.adminOnly))
+          _MenuGroup(g.title, [
+            for (final i in g.items)
+              if (isAdmin || !i.adminOnly) i,
+          ]),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final role = context.select<AuthProvider, String?>((a) => a.role);
+    final isAdmin =
+        (role ?? '').toLowerCase().replaceAll(RegExp(r'[\s_-]'), '') == 'admin';
 
     return Scaffold(
       backgroundColor: isDark ? const Color(0xFF121212) : AppColors.background,
@@ -144,11 +182,9 @@ class AdminProfileScreen extends StatelessWidget {
           const SizedBox(height: 8),
 
           // Groups
-          for (final g in _groups) _GroupCard(group: g),
+          for (final g in _visibleGroups(isAdmin)) _GroupCard(group: g),
 
           const SizedBox(height: 8),
-
-          // Log out
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: _LogoutButton(onTap: () => _confirmLogout(context)),
@@ -337,7 +373,7 @@ class _Header extends StatelessWidget {
                         style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
-                          color: AppColors.navy,
+                          color: AppColors.background,
                         ),
                       ),
                     ),

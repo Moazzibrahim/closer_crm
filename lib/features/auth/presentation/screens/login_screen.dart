@@ -5,6 +5,8 @@ import 'package:flutter_application_1/app/theme/app_colors.dart';
 import 'package:flutter_application_1/core/constants/main_shell.dart'; // عدّل المسار حسب مكان الملف
 import 'package:flutter_application_1/features/auth/providers/auth_provider.dart';
 import 'package:flutter_application_1/features/auth/providers/crm_settings.dart';
+import 'package:flutter_application_1/features/company%20selection/presentation/company_code_screen.dart';
+import 'package:flutter_application_1/features/company%20selection/provider/company_store.dart';
 import 'package:flutter_application_1/features/splash/closer_logo.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
@@ -88,6 +90,16 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  // 👈 يمسح الشركة والتوكن، ويرجع لشاشة كود الشركة
+  Future<void> _changeCompany() async {
+    await CompanyStore.clear();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const CompanyCodeScreen()),
+      (_) => false,
+    );
+  }
+
   Future<void> _login() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -143,10 +155,31 @@ class _LoginScreenState extends State<LoginScreen> {
                     children: [
                       /// TOP LOGO (الأيقونة + اسم التطبيق closercrm)
                       // CloserLogo بيرسم الأيقونة + كلمة closer (كحلي) + crm (دهبي)
-                      const CloserLogo(size: 52),
+                      const CloserLogo(size: 52, background: Colors.white),
                     ],
                   ),
-
+                  // 👈 اسم الشركة اللي اتحددت من الكود
+                  if (CompanyStore.current != null) ...[
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.business_rounded,
+                          size: 16,
+                          color: AppColors.textSecondary,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          CompanyStore.current!.name,
+                          style: const TextStyle(
+                            color: AppColors.textSecondary,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 65),
 
                   /// TITLE
@@ -158,9 +191,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-
                   const SizedBox(height: 10),
-
                   const Text(
                     'Sign in to manage your real estate business.',
                     style: TextStyle(
@@ -169,7 +200,6 @@ class _LoginScreenState extends State<LoginScreen> {
                       height: 1.5,
                     ),
                   ),
-
                   const SizedBox(height: 38),
 
                   /// FORM
@@ -186,9 +216,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-
                         const SizedBox(height: 9),
-
                         TextFormField(
                           controller: _emailController,
                           keyboardType: TextInputType.emailAddress,
@@ -270,7 +298,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               height: 24,
                               child: Checkbox(
                                 value: _rememberMe,
-                                activeColor: AppColors.navy,
+                                activeColor: AppColors.gold,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(5),
                                 ),
@@ -324,7 +352,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             onPressed: isLoading ? null : _login,
 
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.navy,
+                              backgroundColor: AppColors.gold,
                               foregroundColor: Colors.white,
 
                               elevation: 0,
@@ -357,6 +385,16 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
 
                   const Spacer(),
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: _changeCompany,
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                      label: const Text('Change company'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.gold,
+                      ),
+                    ),
+                  ),
 
                   /// FOOTER
                   Center(

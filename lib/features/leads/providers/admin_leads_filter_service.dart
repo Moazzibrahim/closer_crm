@@ -21,6 +21,7 @@ class LeadsFilters {
       developers,
       sales,
       assignedFrom,
+      assignedTo, // 👈
       assignedBy,
       countryCodes,
       campaigns,
@@ -31,6 +32,7 @@ class LeadsFilters {
       areas,
       fields;
   bool unassigned, hasClosedDeals, transferred, toDistribute, linkedDeals;
+  bool noStage; // 👈 leads من غير stage (صف "No stage" في الداشبورد)
   num? budgetMin, budgetMax;
   String? createdFrom, createdTo;
   String? assignDateFrom, assignDateTo;
@@ -39,7 +41,7 @@ class LeadsFilters {
   bool lateFollowUp;
   String? followUpFrom, followUpTo;
   String? stale; // noComment | untouched | unassignedOld
-
+  bool fresh; // 👈 clean lead: no stage + no comments (نفس fresh في الداشبورد)
   LeadsFilters({
     this.keyword = '',
     this.phone,
@@ -52,6 +54,7 @@ class LeadsFilters {
     List<String>? developers,
     List<String>? sales,
     List<String>? assignedFrom,
+    List<String>? assignedTo, // 👈
     List<String>? assignedBy,
     List<String>? countryCodes,
     List<String>? campaigns,
@@ -66,6 +69,8 @@ class LeadsFilters {
     this.transferred = false,
     this.toDistribute = false,
     this.linkedDeals = false,
+    this.noStage = false, // 👈
+    this.fresh = false, // 👈
     this.budgetMin,
     this.budgetMax,
     this.createdFrom,
@@ -86,6 +91,7 @@ class LeadsFilters {
        developers = developers ?? [],
        sales = sales ?? [],
        assignedFrom = assignedFrom ?? [],
+       assignedTo = assignedTo ?? [], // 👈
        assignedBy = assignedBy ?? [],
        countryCodes = countryCodes ?? [],
        campaigns = campaigns ?? [],
@@ -109,6 +115,7 @@ class LeadsFilters {
     sales: [...sales],
     assignedFrom: [...assignedFrom],
     assignedBy: [...assignedBy],
+    assignedTo: [...assignedTo], // 👈
     countryCodes: [...countryCodes],
     campaigns: [...campaigns],
     channel: [...channel],
@@ -135,6 +142,8 @@ class LeadsFilters {
     followUpFrom: followUpFrom,
     followUpTo: followUpTo,
     stale: stale,
+    noStage: noStage, // 👈
+    fresh: fresh, // 👈
   );
 
   void clearFollowUp() {
@@ -146,6 +155,9 @@ class LeadsFilters {
 
   /// الفلاتر "المتقدمة" بس (keyword / isActive / stages من برا الشيت)
   void copyAdvancedFrom(LeadsFilters o) {
+    stages = o.stages; // 👈
+    noStage = o.stages.isEmpty ? o.noStage : false; // 👈 Reset بيرجّعها false
+    fresh = o.stages.isEmpty ? o.fresh : false; // 👈
     phone = o.phone;
     leadType = o.leadType;
     oldStages = o.oldStages;
@@ -155,6 +167,7 @@ class LeadsFilters {
     sales = o.sales;
     assignedFrom = o.assignedFrom;
     assignedBy = o.assignedBy;
+    assignedTo = o.assignedTo; // 👈
     countryCodes = o.countryCodes;
     campaigns = o.campaigns;
     channel = o.channel;
@@ -167,6 +180,7 @@ class LeadsFilters {
     transferred = o.transferred;
     toDistribute = o.toDistribute;
     linkedDeals = o.linkedDeals;
+    lateFollowUp = o.lateFollowUp;
     budgetMin = o.budgetMin;
     budgetMax = o.budgetMax;
     createdFrom = o.createdFrom;
@@ -182,6 +196,7 @@ class LeadsFilters {
   }
 
   int get advancedCount =>
+      (stages.isNotEmpty ? 1 : 0) + // 👈
       (phone != null && phone!.isNotEmpty ? 1 : 0) +
       (leadType != null ? 1 : 0) +
       (oldStages.isNotEmpty ? 1 : 0) +
@@ -191,6 +206,7 @@ class LeadsFilters {
       (sales.isNotEmpty ? 1 : 0) +
       (assignedFrom.isNotEmpty ? 1 : 0) +
       (assignedBy.isNotEmpty ? 1 : 0) +
+      (assignedTo.isNotEmpty ? 1 : 0) + // 👈
       (countryCodes.isNotEmpty ? 1 : 0) +
       (campaigns.isNotEmpty ? 1 : 0) +
       (channel.isNotEmpty ? 1 : 0) +
@@ -203,6 +219,7 @@ class LeadsFilters {
       (transferred ? 1 : 0) +
       (toDistribute ? 1 : 0) +
       (linkedDeals ? 1 : 0) +
+      (lateFollowUp ? 1 : 0) +
       (budgetMin != null || budgetMax != null ? 1 : 0) +
       (createdFrom != null || createdTo != null ? 1 : 0) +
       (assignDateFrom != null || assignDateTo != null ? 1 : 0) +
@@ -245,7 +262,8 @@ class LeadsFilters {
     );
 
     // ── stage ──
-    list('stage', stages);
+    // في LeadsFilters.toQuery
+    list('stage', stages.where((s) => s.isNotEmpty && s != 'null').toList());
     list('oldStage', oldStages);
 
     // ── source ──
@@ -266,6 +284,7 @@ class LeadsFilters {
       list('sales', sales);
       list('assignedFrom', assignedFrom);
       list('assignedBy', assignedBy);
+      list('assignedTo', assignedTo); // 👈 تأكد من اسم الـ param في الباك
       if (unassigned) q['unassigned'] = 'true';
       if (toDistribute) q['toDistribute'] = 'true';
       put('assignDateFrom', assignDateFrom);
@@ -289,6 +308,8 @@ class LeadsFilters {
 
     // ── follow-up / stale ──
     if (lateFollowUp) q['lateFollowUp'] = 'true';
+    if (noStage) q['noStage'] = 'true'; // 👈
+    if (fresh) q['fresh'] = 'true'; // 👈
     put('followUpFrom', followUpFrom);
     put('followUpTo', followUpTo);
     put('stale', stale);
@@ -321,6 +342,7 @@ class LeadsController extends ChangeNotifier {
   String? error;
 
   int totalAll = 0, totalActive = 0, totalInactive = 0, totalItems = 0;
+  bool _disposed = false; // 👈
 
   Future<void> refresh() => _fetch(reset: true);
 
@@ -333,6 +355,18 @@ class LeadsController extends ChangeNotifier {
   Future<void> apply(void Function(LeadsFilters f) change) {
     change(filters);
     return refresh();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  // أي notify بعد الـ dispose يتجاهل بدل ما يرمي exception
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
   }
 
   Future<void> _fetch({required bool reset}) async {
@@ -358,6 +392,7 @@ class LeadsController extends ChangeNotifier {
 
       final path = myLeads ? '${Endpoints.leads}/my-leads' : Endpoints.leads;
       final res = await CrudService(path).getAll(params: query);
+      if (id != _req || _disposed) return;
       if (id != _req) return; // جه رد أحدث
 
       final list = (res['data'] as List? ?? [])
@@ -376,11 +411,41 @@ class LeadsController extends ChangeNotifier {
       totalItems = (p['totalItems'] ?? 0) as int;
       error = null;
     } catch (e) {
-      if (id != _req) return;
+      if (id != _req || _disposed) return; // 👈
       error = e.toString();
     }
     loading = false;
     loadingMore = false;
     notifyListeners();
+  }
+
+  /// بيجيب IDs كل الـ leads اللي مطابقة للفلتر الحالي (كل الصفحات)
+  Future<List<String>> fetchAllIds({int batch = 100}) async {
+    final path = myLeads ? '${Endpoints.leads}/my-leads' : Endpoints.leads;
+    final pages = (totalItems / batch).ceil();
+
+    Future<List<String>> fetchPage(int page) async {
+      final q = filters.toQuery(myLeads: myLeads, page: page, limit: batch);
+      final res = await CrudService(path).getAll(params: q);
+      return (res['data'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => (e['_id'] ?? e['id'])?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toList();
+    }
+
+    final ids = <String>{};
+    const parallel = 5; // عدد الطلبات المتزامنة
+
+    for (var start = 1; start <= pages; start += parallel) {
+      final end = (start + parallel - 1).clamp(1, pages);
+      final results = await Future.wait([
+        for (var p = start; p <= end; p++) fetchPage(p),
+      ]);
+      for (final r in results) {
+        ids.addAll(r);
+      }
+    }
+    return ids.toList();
   }
 }

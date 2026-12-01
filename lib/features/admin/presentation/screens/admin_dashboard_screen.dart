@@ -6,8 +6,11 @@ import 'package:flutter_application_1/app/theme/app_colors.dart';
 import 'package:flutter_application_1/core/constants/main_shell.dart';
 import 'package:flutter_application_1/core/widgets/dashboard_widget.dart';
 import 'package:flutter_application_1/features/admin/data/admin_dashboard_model.dart';
+import 'package:flutter_application_1/features/admin/data/deals_dashboard_model.dart';
+import 'package:flutter_application_1/features/admin/presentation/screens/deals_list_screen.dart';
 import 'package:flutter_application_1/features/admin/providers/dashboard_provider.dart';
 import 'package:flutter_application_1/features/auth/providers/auth_provider.dart';
+import 'package:flutter_application_1/features/leads/presentation/screens/lead_details_screen_master.dart';
 import 'package:flutter_application_1/features/leads/providers/admin_leads_filter_service.dart';
 import 'package:flutter_application_1/features/notifications/presentation/notifications_screen.dart';
 import 'package:flutter_application_1/features/notifications/provider/notifications_provider.dart';
@@ -229,8 +232,8 @@ class _Header extends StatelessWidget {
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: isDark
-                      ? [const Color(0xFF1A1F2E), AppColors.navy]
-                      : [AppColors.navy, AppColors.navyLight],
+                      ? [const Color(0xFF1A1F2E), const Color(0xFF1A1F2E)]
+                      : [const Color(0xFF1A1F2E), const Color(0xFF1A1F2E)],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
@@ -242,7 +245,7 @@ class _Header extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const CloserLogo(size: 52),
+                      const CloserLogo(size: 52, background: Colors.black),
                       const Spacer(),
                       ValueListenableBuilder<int>(
                         valueListenable: NotificationBadge.count,
@@ -347,6 +350,19 @@ class _HeroCard extends StatelessWidget {
             ? '—'
             : '${f.count} · ${f.percent.toStringAsFixed(1)}%',
         gold: true,
+        onTap: () {
+          final dash = context.read<DashboardProvider>();
+          final salesId = dash.sales?.id;
+          final range = dash.range;
+          context.read<ShellProvider>().openLeads(
+            LeadsFilters(
+              fresh: true, // 👈 بدل noStage
+              sales: salesId == null ? null : [salesId],
+              createdFrom: range == null ? null : ymd(range.start),
+              createdTo: range == null ? null : ymd(range.end),
+            ),
+          );
+        },
       );
     }
 
@@ -367,46 +383,49 @@ class _HeroCard extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: AppColors.navy.withOpacity(isDark ? 0.5 : 0.08),
-                  borderRadius: BorderRadius.circular(14),
+          InkWell(
+            onTap: () => _openFollowUpLeads(context, withRange: true),
+            child: Row(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: AppColors.navy.withOpacity(isDark ? 0.5 : 0.08),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(Icons.group_rounded, color: accentOf(context)),
                 ),
-                child: Icon(Icons.group_rounded, color: accentOf(context)),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10,
-                        letterSpacing: 0.8,
-                        fontWeight: FontWeight.w600,
-                        color: labelColorOf(context),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10,
+                          letterSpacing: 0.8,
+                          fontWeight: FontWeight.w600,
+                          color: labelColorOf(context),
+                        ),
                       ),
-                    ),
-                    Text(
-                      total,
-                      style: TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w800,
-                        height: 1.15,
-                        color: valueColorOf(context),
+                      Text(
+                        total,
+                        style: TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w800,
+                          height: 1.15,
+                          color: valueColorOf(context),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 14),
           Row(
@@ -418,6 +437,8 @@ class _HeroCard extends StatelessWidget {
                   icon: Icons.schedule_rounded,
                   label: 'Late',
                   value: late,
+                  onTap: () =>
+                      _openFollowUpLeads(context, late: true, withRange: true),
                 ),
               ),
             ],
@@ -499,16 +520,22 @@ class _StageCard extends StatelessWidget {
   final StageStat stage;
   const _StageCard({required this.stage});
 
+  // No stage = virtual أو من غير id صالح
+  bool get _isNoStage =>
+      stage.isVirtual ||
+      stage.id == null ||
+      stage.id!.isEmpty ||
+      stage.id == 'null';
+
   void _open(BuildContext context) {
-    // نفس فلاتر الداشبورد (تاريخ + سيلز) عشان الأرقام تتطابق
     final dash = context.read<DashboardProvider>();
     final range = dash.range;
     final salesId = dash.sales?.id;
 
-    // حوّل لتاب Leads بالفلتر
     context.read<ShellProvider>().openLeads(
       LeadsFilters(
-        stages: [stage.id!],
+        stages: _isNoStage ? const [] : [stage.id!], // 👈
+        noStage: _isNoStage, // 👈
         sales: salesId == null ? null : [salesId],
         createdFrom: range == null ? null : ymd(range.start),
         createdTo: range == null ? null : ymd(range.end),
@@ -522,12 +549,11 @@ class _StageCard extends StatelessWidget {
       name: stage.name,
       count: stage.count,
       percent: stage.percent,
-      color: stage.color, // اللون جاي من الباك
+      color: stage.color,
       icon: _stageIcon(stage),
       late: stage.late,
       lateColor: stage.lateColor,
-      // "No stage" مفيش id نفلتر بيه
-      onTap: stage.id == null ? null : () => _open(context),
+      onTap: () => _open(context), // 👈 شيلنا شرط id == null
     );
   }
 }
@@ -704,8 +730,11 @@ void _openFollowUpLeads(
   String? from, // ISO من الـ API
   String? to,
   String? stale,
+  bool withRange = false, // 👈
 }) {
-  final salesId = context.read<DashboardProvider>().sales?.id;
+  final dash = context.read<DashboardProvider>();
+  final salesId = dash.sales?.id;
+  final range = withRange ? dash.range : null;
   context.read<ShellProvider>().openLeads(
     LeadsFilters(
       lateFollowUp: late,
@@ -713,7 +742,81 @@ void _openFollowUpLeads(
       followUpTo: to,
       stale: stale,
       sales: salesId == null ? null : [salesId],
+      createdFrom: range == null ? null : ymd(range.start),
+      createdTo: range == null ? null : ymd(range.end),
     ),
+  );
+}
+
+void _openLinkedLeads(BuildContext context) {
+  final deals = context.read<DealsProvider>();
+  final r = _dealsRange(deals);
+
+  context.read<ShellProvider>().openLeads(
+    LeadsFilters(
+      linkedDeals: true,
+      sales: deals.salesIds.isEmpty ? null : deals.salesIds.toList(),
+      createdFrom: ymd(r.from),
+      createdTo: ymd(r.to),
+    ),
+  );
+}
+
+/// بيفتح شاشة الصفقات بنفس الداتا والفلاتر الحالية للكارت
+void _openDealsList(BuildContext context, DealsDashboard d) {
+  Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => DealsListScreen(
+        deals: d.list,
+        total: d.totals.deals, // 👈 نفس رقم الكارت
+        limited: d.listLimited,
+        // بنستخدم الـ context بتاع الداشبورد (الـ providers مش موجودة فوق الـ route الجديد)
+        onOpenLead: (ctx, id) {
+          Navigator.of(ctx).pop(); // يقفل DealsListScreen
+          _openLeadDetails(context, id);
+        },
+      ),
+    ),
+  );
+}
+
+/// بتحول (view, year, quarter, month) لنطاق تاريخ
+({DateTime from, DateTime to}) _dealsRange(DealsProvider p) {
+  switch (p.view) {
+    case 'month':
+      final m = p.month;
+      return (
+        from: DateTime(p.year, m, 1),
+        to: DateTime(p.year, m + 1, 0), // آخر يوم في الشهر
+      );
+    case 'quarter':
+      final startMonth = (p.quarter - 1) * 3 + 1;
+      return (
+        from: DateTime(p.year, startMonth, 1),
+        to: DateTime(p.year, startMonth + 3, 0),
+      );
+    default: // year
+      return (from: DateTime(p.year, 1, 1), to: DateTime(p.year, 12, 31));
+  }
+}
+
+// Future<void> _openLeadDetails(BuildContext context, String leadId) async {
+//   await Navigator.push(
+//     context,
+//     MaterialPageRoute(
+//       builder: (_) =>
+//           LeadDetailsScreen(leadId: leadId, config: LeadDetailsConfig.admin),
+//     ),
+//   );
+//   if (context.mounted) {
+//     context.read<DashboardProvider>().load(); // يحدّث الأرقام
+//   }
+// }
+
+Future<void> _openLeadDetails(BuildContext context, String leadId) async {
+  context.read<ShellProvider>().openLeadDetails(
+    () => LeadDetailsScreen(leadId: leadId, config: LeadDetailsConfig.admin),
   );
 }
 
@@ -827,6 +930,7 @@ class _FollowUpsSection extends StatelessWidget {
             const SizedBox(height: 12),
             RowsCard(
               title: 'Most overdue',
+              maxHeight: 320, // 👈 جديد
               rows: [
                 for (final l in f.mostOverdue)
                   RowItem(
@@ -840,6 +944,9 @@ class _FollowUpsSection extends StatelessWidget {
                     trailing: _lateText(l.dueAt),
                     dotColor: l.stageColor,
                     trailingColor: _kRed,
+                    onTap: l.id.isEmpty
+                        ? null
+                        : () => _openLeadDetails(context, l.id), // 👈
                   ),
               ],
             ),
@@ -850,6 +957,8 @@ class _FollowUpsSection extends StatelessWidget {
             const SizedBox(height: 12),
             RowsCard(
               title: 'Late by sales',
+              maxHeight: 320, // 👈 جديد
+
               rows: [
                 for (final s in f.lateBySales)
                   RowItem(
@@ -857,6 +966,11 @@ class _FollowUpsSection extends StatelessWidget {
                     trailing: '${s.late} late',
                     icon: Icons.person_rounded,
                     trailingColor: _kRed,
+                    onTap: s.id.isEmpty
+                        ? null
+                        : () => context.read<ShellProvider>().openLeads(
+                            LeadsFilters(lateFollowUp: true, sales: [s.id]),
+                          ),
                   ),
               ],
             ),
@@ -899,7 +1013,12 @@ class _DealsSection extends StatelessWidget {
           if (d != null) ...[
             StatGrid(
               items: [
-                StatItem('Deals', '${d.totals.deals}', Icons.handshake_rounded),
+                StatItem(
+                  'Deals',
+                  '${d.totals.deals}',
+                  Icons.handshake_rounded,
+                  onTap: () => _openDealsList(context, d), // 👈
+                ),
                 StatItem(
                   'Clients',
                   '${d.totals.clients}',
@@ -925,6 +1044,18 @@ class _DealsSection extends StatelessWidget {
                   formatMoney(d.totals.net),
                   Icons.account_balance_wallet_rounded,
                 ),
+                StatItem(
+                  'Linked deals',
+                  '${d.totals.linkedDeals}',
+                  Icons.link_rounded,
+                  onTap: () => _openLinkedLeads(context),
+                ),
+                StatItem(
+                  'Linked contacts',
+                  '${d.totals.linkedContacts}',
+                  Icons.person_add_alt_1_rounded,
+                  onTap: () => _openLinkedLeads(context),
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -938,6 +1069,7 @@ class _DealsSection extends StatelessWidget {
             if (d.bySales.isNotEmpty) ...[
               const SizedBox(height: 12),
               RowsCard(
+                maxHeight: 320, // 👈 جديد
                 title: 'By sales',
                 rows: [
                   for (final r in d.bySales)
@@ -953,6 +1085,7 @@ class _DealsSection extends StatelessWidget {
               const SizedBox(height: 12),
               RowsCard(
                 title: 'By stage',
+                maxHeight: 320, // 👈 جديد
                 rows: [
                   for (final r in d.byStage)
                     RowItem(

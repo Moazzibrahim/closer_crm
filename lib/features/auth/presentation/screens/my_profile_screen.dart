@@ -1,4 +1,4 @@
-// ignore_for_file: deprecated_member_use, unused_local_variable, unused_element_parameter
+// ignore_for_file: deprecated_member_use, unused_local_variable, unused_element_parameter, deprecated_member_use_from_same_package
 
 import 'dart:async';
 
@@ -9,6 +9,7 @@ import 'package:flutter_application_1/features/auth/presentation/screens/login_s
 import 'package:flutter_application_1/features/auth/providers/activity_log_service.dart';
 import 'package:flutter_application_1/features/auth/providers/crm_settings.dart';
 import 'package:flutter_application_1/features/auth/providers/my_sessions_provider.dart';
+import 'package:flutter_application_1/features/notifications/presentation/notification_card.dart';
 
 // ─────────────────────────────────────────────
 //  My Profile: بيانات المستخدم اللي عامل لوجين
@@ -63,8 +64,8 @@ class MyProfileScreen extends StatelessWidget {
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: dark
-                        ? [const Color(0xFF1A1F2E), AppColors.navy]
-                        : [AppColors.navy, AppColors.navyLight],
+                        ? [const Color(0xFF1A1F2E), const Color(0xFF1A1F2E)]
+                        : [const Color(0xFF1A1F2E), const Color(0xFF1A1F2E)],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
@@ -154,7 +155,7 @@ class MyProfileScreen extends StatelessWidget {
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
-                  color: AppColors.navy,
+                  color: AppColors.background,
                 ),
               ),
             ),
@@ -207,6 +208,8 @@ class MyProfileScreen extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(height: 22),
+          const NotificationsCard(), // 👈 جديد
           const SizedBox(height: 22),
           const _DevicesSection(),
           const SizedBox(height: 22),
@@ -380,28 +383,28 @@ class _Avatar extends StatelessWidget {
           ),
         ),
         // زرار تعديل الصورة
-        Positioned(
-          right: 2,
-          bottom: 2,
-          child: InkWell(
-            onTap: onEdit,
-            borderRadius: BorderRadius.circular(20),
-            child: Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: AppColors.gold,
-                shape: BoxShape.circle,
-                border: Border.all(color: ringColor, width: 2.5),
-              ),
-              child: const Icon(
-                Icons.camera_alt_rounded,
-                size: 16,
-                color: AppColors.navy,
-              ),
-            ),
-          ),
-        ),
+        // Positioned(
+        //   right: 2,
+        //   bottom: 2,
+        //   child: InkWell(
+        //     onTap: onEdit,
+        //     borderRadius: BorderRadius.circular(20),
+        //     child: Container(
+        //       width: 34,
+        //       height: 34,
+        //       decoration: BoxDecoration(
+        //         color: AppColors.gold,
+        //         shape: BoxShape.circle,
+        //         border: Border.all(color: ringColor, width: 2.5),
+        //       ),
+        //       child: const Icon(
+        //         Icons.camera_alt_rounded,
+        //         size: 16,
+        //         color: AppColors.navy,
+        //       ),
+        //     ),
+        //   ),
+        // ),
       ],
     );
   }

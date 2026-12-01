@@ -23,10 +23,10 @@ String formatMoney(double v) {
 }
 
 BoxDecoration cardDecoration(bool isDark) => BoxDecoration(
-      color: isDark ? const Color(0xFF1E1E1E) : AppColors.white,
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: isDark ? Colors.white10 : AppColors.border),
-    );
+  color: isDark ? const Color(0xFF1E1E1E) : AppColors.white,
+  borderRadius: BorderRadius.circular(18),
+  border: Border.all(color: isDark ? Colors.white10 : AppColors.border),
+);
 
 // ─────────────────────────────────────────────
 //  AppCard: الكارت الأساسي (container بالديكور الموحد)
@@ -108,14 +108,14 @@ class CardLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-        text.toUpperCase(),
-        style: TextStyle(
-          fontSize: 10,
-          letterSpacing: 0.8,
-          fontWeight: FontWeight.w600,
-          color: labelColorOf(context),
-        ),
-      );
+    text.toUpperCase(),
+    style: TextStyle(
+      fontSize: 10,
+      letterSpacing: 0.8,
+      fontWeight: FontWeight.w600,
+      color: labelColorOf(context),
+    ),
+  );
 }
 
 // ─────────────────────────────────────────────
@@ -192,24 +192,28 @@ class FilterChipButton extends StatelessWidget {
 class StatTile extends StatelessWidget {
   final String label, value;
   final IconData icon;
+  final VoidCallback? onTap; // 👈
   const StatTile({
     super.key,
     required this.label,
     required this.value,
     required this.icon,
+    this.onTap, // 👈
   });
 
   @override
   Widget build(BuildContext context) {
     return AppCard(
-      padding: const EdgeInsets.all(10),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 18, color: accentOf(context)),
-          const SizedBox(height: 4),
-          FittedBox(
-            child: Text(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      onTap: onTap,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 18, color: accentOf(context)),
+            const SizedBox(height: 4),
+            Text(
               value,
               style: TextStyle(
                 fontSize: 16,
@@ -217,17 +221,17 @@ class StatTile extends StatelessWidget {
                 color: valueColorOf(context),
               ),
             ),
-          ),
-          Text(
-            label.toUpperCase(),
-            style: TextStyle(
-              fontSize: 9,
-              letterSpacing: 0.4,
-              fontWeight: FontWeight.w600,
-              color: labelColorOf(context),
+            Text(
+              label.toUpperCase(),
+              style: TextStyle(
+                fontSize: 9,
+                letterSpacing: 0.4,
+                fontWeight: FontWeight.w600,
+                color: labelColorOf(context),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -237,7 +241,8 @@ class StatTile extends StatelessWidget {
 class StatItem {
   final String label, value;
   final IconData icon;
-  const StatItem(this.label, this.value, this.icon);
+  final VoidCallback? onTap; // 👈
+  const StatItem(this.label, this.value, this.icon, {this.onTap});
 }
 
 class StatGrid extends StatelessWidget {
@@ -248,7 +253,7 @@ class StatGrid extends StatelessWidget {
     super.key,
     required this.items,
     this.crossAxisCount = 3,
-    this.aspect = 1.25,
+    this.aspect = 1.05,
   });
 
   @override
@@ -262,7 +267,12 @@ class StatGrid extends StatelessWidget {
       childAspectRatio: aspect,
       children: [
         for (final i in items)
-          StatTile(label: i.label, value: i.value, icon: i.icon),
+          StatTile(
+            label: i.label,
+            value: i.value,
+            icon: i.icon,
+            onTap: i.onTap,
+          ),
       ],
     );
   }
@@ -346,72 +356,101 @@ class RowItem {
 class RowsCard extends StatelessWidget {
   final String title;
   final List<RowItem> rows;
-  const RowsCard({super.key, required this.title, required this.rows});
+
+  /// لو متحدد: القايمة بتسكرول جوه الكارت لو عدّت الارتفاع ده
+  final double? maxHeight;
+
+  const RowsCard({
+    super.key,
+    required this.title,
+    required this.rows,
+    this.maxHeight,
+  });
+
+  Widget _row(BuildContext context, RowItem r) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: r.onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            if (r.dotColor != null)
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: r.dotColor,
+                  shape: BoxShape.circle,
+                ),
+              )
+            else if (r.icon != null)
+              Icon(r.icon, size: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    r.title.isEmpty ? '—' : r.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: valueColorOf(context),
+                    ),
+                  ),
+                  if (r.subtitle != null)
+                    Text(
+                      r.subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: labelColorOf(context),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Text(
+              r.trailing,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: r.trailingColor,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final list = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [for (final r in rows) _row(context, r)],
+    );
+
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           CardLabel(title),
           const SizedBox(height: 8),
-          for (final r in rows)
-            InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: r.onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  children: [
-                    if (r.dotColor != null)
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: r.dotColor,
-                          shape: BoxShape.circle,
-                        ),
-                      )
-                    else if (r.icon != null)
-                      Icon(r.icon, size: 18),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            r.title.isEmpty ? '—' : r.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: valueColorOf(context),
-                            ),
-                          ),
-                          if (r.subtitle != null)
-                            Text(
-                              r.subtitle!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: labelColorOf(context),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    Text(
-                      r.trailing,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: r.trailingColor,
-                      ),
-                    ),
-                  ],
+          if (maxHeight == null)
+            list
+          else
+            // ConstrainedBox: القايمة القصيرة تاخد حجمها، والطويلة تتقفل عند maxHeight وتسكرول
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxHeight!),
+              child: Scrollbar(
+                child: SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  child: list,
                 ),
               ),
             ),
@@ -555,8 +594,8 @@ class BarTimeline extends StatelessWidget {
                                 color: pt.count > 0
                                     ? AppColors.gold
                                     : (isDark
-                                        ? Colors.white10
-                                        : AppColors.border),
+                                          ? Colors.white10
+                                          : AppColors.border),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                             ),
@@ -791,52 +830,61 @@ class MiniStat extends StatelessWidget {
   final IconData icon;
   final String label, value;
   final bool gold;
+  final VoidCallback? onTap;
   const MiniStat({
     super.key,
     required this.icon,
     required this.label,
     required this.value,
     this.gold = false,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final isDark = isDarkOf(context);
     final Color accent = gold ? AppColors.gold : accentOf(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: accent.withOpacity(isDark ? 0.12 : 0.09),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: accent),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: isDark ? Colors.white70 : AppColors.textSecondary,
-              ),
-            ),
-          ),
-          Flexible(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14), // 👈 نفس radius الـ Container
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: accent.withOpacity(isDark ? 0.12 : 0.09),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: accent),
+            const SizedBox(width: 8),
+            Expanded(
               child: Text(
-                value,
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                softWrap: false,
                 style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: valueColorOf(context),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: isDark ? Colors.white70 : AppColors.textSecondary,
                 ),
               ),
             ),
-          ),
-        ],
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: valueColorOf(context),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

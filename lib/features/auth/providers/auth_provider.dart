@@ -13,6 +13,8 @@ class AuthProvider extends ChangeNotifier {
 
   static const String _roleKey = 'role';
   static const String _userKey = 'user'; // 👈 بيانات اليوزر JSON
+  static const String _kNotifOn =
+      'notifications_enabled'; // اختيار اليوزر جوه التطبيق
 
   bool isLoading = false;
   String? error;
@@ -96,6 +98,89 @@ class AuthProvider extends ChangeNotifier {
     return null;
   }
 
+  Future<bool> notificationsEnabled() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kNotifOn) ?? true; // الافتراضي: شغّال
+  }
+
+  /// on=false: نمسح التوكن من الباك فالسيرفر يبطل يبعت للجهاز ده
+  /// on=true: نبعت التوكن تاني
+  Future<void> setNotificationsEnabled(bool on) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kNotifOn, on);
+    if (on) {
+      await syncFcmToken(force: true);
+    } else {
+      final t =
+          _lastSentFcmToken ??
+          p.getString(_kFcmLastToken) ??
+          await FirebaseMessaging.instance.getToken();
+      if (t != null) await _auth.removeFcmToken(t);
+      await p.remove(_kFcmLastToken);
+      _lastSentFcmToken = null;
+    }
+  }
+
+  String? _lastSentFcmToken; // عشان ما نبعتش نفس التوكن مرتين
+
+  /// بتبعت التوكن للباك لو اليوزر عامل login.
+  /// نادها: بعد restore، وعلى كل onTokenRefresh.
+  // ── مفاتيح مزامنة الـ FCM ──
+  static const String _kFcmLastToken = 'fcm_last_token'; // آخر توكن اتبعت للباك
+  static const String _kFcmLastSyncAt =
+      'fcm_last_sync_at'; // وقت آخر مزامنة (ms)
+  static const Duration _fcmSyncInterval = Duration(
+    hours: 24,
+  ); // الفترة بين كل مزامنة
+
+  bool _syncingFcm =
+      false; // يمنع تشغيلين بالتوازي (resume + onTokenRefresh مثلاً)
+
+  /// بتبعت التوكن للباك لو اليوزر عامل login، وبس لو:
+  ///  - force = true، أو
+  ///  - التوكن اتغيّر عن آخر واحد اتبعت، أو
+  ///  - عدّى 24 ساعة من آخر مزامنة.
+  /// نادها: عند فتح التطبيق، وعند الـ resume، وعلى كل onTokenRefresh.
+  Future<void> syncFcmToken({String? token, bool force = false}) async {
+    if (_syncingFcm) return;
+    _syncingFcm = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final jwt = prefs.getString(ApiConfig.tokenKey);
+      if (jwt == null || jwt.isEmpty) return; // مش عامل login
+      // اليوزر قافل الإشعارات: ما نبعتش التوكن تاني (resume / refresh)
+      if (!(prefs.getBool(_kNotifOn) ?? true)) return;
+
+      final t = token ?? await _getFcmToken();
+      if (t == null || t.isEmpty) return;
+
+      final lastToken = prefs.getString(_kFcmLastToken);
+      final lastAt = prefs.getInt(_kFcmLastSyncAt) ?? 0;
+      final age = DateTime.now().millisecondsSinceEpoch - lastAt;
+      final due = age >= _fcmSyncInterval.inMilliseconds;
+
+      // لا اتغيّر ولا عدّى يوم → مفيش داعي نكلم الباك
+      if (!force && t == lastToken && !due) return;
+
+      final deviceId = await DeviceHelper.getDeviceId();
+      await _auth.updateFcmToken(fcmToken: t, deviceId: deviceId);
+
+      _lastSentFcmToken = t;
+      await _markFcmSynced(prefs, t); // نحفظ إنها نجحت
+      debugPrint('FCM token synced');
+    } catch (e) {
+      // مش بنحفظ الوقت هنا، فهيتعاد المحاولة في الـ resume الجاي
+      debugPrint('syncFcmToken failed: $e');
+    } finally {
+      _syncingFcm = false;
+    }
+  }
+
+  Future<void> _markFcmSynced(SharedPreferences prefs, String token) async {
+    await prefs.setString(_kFcmLastToken, token);
+    await prefs.setInt(_kFcmLastSyncAt, DateTime.now().millisecondsSinceEpoch);
+  }
+
   Future<bool> login({required String email, required String password}) async {
     isLoading = true;
     error = null;
@@ -112,7 +197,12 @@ class AuthProvider extends ChangeNotifier {
         platform: DeviceHelper.platform,
         fcmToken: fcmToken, // 👈 جديد
       );
-
+      _lastSentFcmToken = fcmToken;
+      // 👇 جديد: اللوجين بعت التوكن فعلاً، فنسجّل الوقت عشان ما نبعتهوش تاني فوراً
+      if (fcmToken != null) {
+        final p = await SharedPreferences.getInstance();
+        await _markFcmSynced(p, fcmToken);
+      }
       user = _findUser(data!); // 👈
       final prefs = await SharedPreferences.getInstance();
       final r = role;
@@ -155,13 +245,23 @@ class AuthProvider extends ChangeNotifier {
   Future<void> logout() async {
     // الريكويستات الأول (محتاجة الـ token)، والفشل ما يمنعش الخروج
     try {
-      await _auth.logoutRemote();
+      final deviceId = await DeviceHelper.getDeviceId();
+      final fcm =
+          _lastSentFcmToken ?? await FirebaseMessaging.instance.getToken();
+
+      await _auth.logoutRemote(fcmToken: fcm, deviceId: deviceId);
     } catch (_) {}
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(ApiConfig.tokenKey);
     await prefs.remove(_roleKey);
     await prefs.remove(_userKey);
+    await prefs.remove(
+      _kFcmLastToken,
+    ); // 👈 جديد: اللوجين الجاي لازم يبعت من الأول
+    await prefs.remove(_kFcmLastSyncAt);
+    await prefs.remove(_kNotifOn); // اليوزر الجاي يبدأ من الافتراضي
+    _lastSentFcmToken = null;
 
     user = null;
     data = null;

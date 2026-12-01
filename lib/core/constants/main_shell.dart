@@ -1,3 +1,5 @@
+// ignore_for_file: unused_element, deprecated_member_use_from_same_package
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,12 +10,19 @@ import 'package:flutter_application_1/features/admin/presentation/screens/admin_
 import 'package:flutter_application_1/features/auth/presentation/screens/my_profile_screen.dart';
 import 'package:flutter_application_1/features/auth/providers/auth_provider.dart';
 import 'package:flutter_application_1/features/auth/providers/crm_settings.dart';
-import 'package:flutter_application_1/features/chat/presentation/screens/admin_ai_chat_screen.dart';
+import 'package:flutter_application_1/features/Ai%20chat/presentation/screens/admin_ai_chat_screen.dart';
 import 'package:flutter_application_1/features/leads/presentation/screens/create_leads_screen.dart';
 import 'package:flutter_application_1/features/leads/providers/admin_leads_filter_service.dart';
+import 'package:flutter_application_1/features/manager/presentation/screens/manager_leads_screen.dart';
+import 'package:flutter_application_1/features/marketer/presentation/screens/marketer_dashboard_screen.dart';
+import 'package:flutter_application_1/features/marketer/presentation/screens/marketer_leads_screen.dart';
+import 'package:flutter_application_1/features/marketer/provider/marketer_dashboard_provider.dart';
+import 'package:flutter_application_1/features/messaging/provider/messaging_fab.dart';
+import 'package:flutter_application_1/features/messaging/provider/messaging_provider.dart';
 import 'package:flutter_application_1/features/sales/presentation/sales_dashboard_screen.dart';
 import 'package:flutter_application_1/features/sales/presentation/sales_leads_screen.dart';
 import 'package:flutter_application_1/features/sales/provider/sales_dashboard_provider.dart';
+import 'package:flutter_application_1/features/team%20leader/presentation/screens/teamleader_leads_screen.dart';
 import 'package:provider/provider.dart';
 
 // ─────────────────────────────────────────────
@@ -26,6 +35,7 @@ UserRole? userRoleFromString(String? role) {
   switch (role?.toLowerCase().replaceAll(RegExp(r'[\s_-]'), '')) {
     case 'admin':
       return UserRole.admin;
+    case 'salesmanager': // 👈 الاسم الصح من الباك
     case 'manager':
       return UserRole.manager;
     case 'teamleader':
@@ -127,22 +137,24 @@ RoleNavConfig _baseNavConfig(UserRole role) {
         tabs: [
           _tab(
             'Dashboard',
-            Icons.space_dashboard_outlined,
-            Icons.space_dashboard_rounded,
-            (_) => _page('Manager Dashboard', Icons.space_dashboard_rounded),
+            Icons.home_outlined,
+            Icons.home_rounded,
+            (ctx) => ChangeNotifierProvider(
+              create: (_) => SalesDashboardProvider(
+                ctx.read<AuthProvider>().userId ?? '',
+                isTeam: true, // من غير sales → الباك بيرجّع scope=team
+                isManager: true, // 👈 جديد
+              )..load(),
+              child: const SalesDashboardScreen(),
+            ),
           ),
-          _tab(
-            'Leads',
-            Icons.groups_outlined,
-            Icons.groups_rounded,
-            (_) => _page('Leads', Icons.groups_rounded),
-          ),
-          _tab(
-            'Team',
-            Icons.diversity_3_outlined,
-            Icons.diversity_3_rounded,
-            (_) => _page('Team', Icons.diversity_3_rounded),
-          ),
+          _tab('Leads', Icons.contacts_outlined, Icons.contacts_rounded, (ctx) {
+            final uid = ctx.read<AuthProvider>().userId ?? '';
+            return ManagerLeadsScreen(
+              userId: uid,
+            ); // 👈 بدل TeamLeaderLeadsScreen
+          }),
+          _aiChatTab,
           _profileTab((_) => const MyProfileScreen()),
         ],
       );
@@ -151,32 +163,33 @@ RoleNavConfig _baseNavConfig(UserRole role) {
       return RoleNavConfig(
         tabs: [
           _tab(
-            'Home',
+            'Dashboard',
             Icons.home_outlined,
             Icons.home_rounded,
-            (_) => _page('Team Leader Home', Icons.home_rounded),
+            // refreshOnEnter = true → provider جديد + load جديد كل دخول
+            (ctx) => ChangeNotifierProvider(
+              create: (_) => SalesDashboardProvider(
+                ctx.read<AuthProvider>().userId ?? '',
+                isTeam: true,
+              )..load(),
+              child: const SalesDashboardScreen(),
+            ),
           ),
-          _tab(
-            'Leads',
-            Icons.groups_outlined,
-            Icons.groups_rounded,
-            (_) => _page('Leads', Icons.groups_rounded),
-          ),
-          _tab(
-            'My Team',
-            Icons.support_agent_outlined,
-            Icons.support_agent_rounded,
-            (_) => _page('My Team', Icons.support_agent_rounded),
-          ),
+          _tab('Leads', Icons.contacts_outlined, Icons.contacts_rounded, (ctx) {
+            final uid = ctx.read<AuthProvider>().userId ?? '';
+            return TeamLeaderLeadsScreen(userId: uid);
+          }),
+          _aiChatTab,
           _profileTab((_) => const MyProfileScreen()),
         ],
       );
 
     case UserRole.sales:
+      // نفس تابات السيلز
       return RoleNavConfig(
         tabs: [
           _tab(
-            'Home',
+            'Dashboard',
             Icons.home_outlined,
             Icons.home_rounded,
             // refreshOnEnter = true → provider جديد + load جديد كل دخول
@@ -200,27 +213,25 @@ RoleNavConfig _baseNavConfig(UserRole role) {
 
     case UserRole.marketer:
       return RoleNavConfig(
-        canAddLead: false,
+        // canAddLead بقى true (الـ default) → زرار الـ + في نص الـ bar
         tabs: [
           _tab(
-            'Home',
+            'Dashboard',
             Icons.home_outlined,
             Icons.home_rounded,
-            (_) => _page('Marketer Home', Icons.home_rounded),
-          ),
-          _tab(
-            'Campaigns',
-            Icons.campaign_outlined,
-            Icons.campaign_rounded,
-            (_) => _page('Campaigns', Icons.campaign_rounded),
+            (ctx) => ChangeNotifierProvider(
+              create: (_) => MarketingDashboardProvider()..load(),
+              child: const MarketingDashboardScreen(),
+            ),
           ),
           _tab(
             'Leads',
             Icons.groups_outlined,
             Icons.groups_rounded,
-            (_) => _page('Leads', Icons.groups_rounded),
+            (_) => const MarketerLeadsScreen(),
           ),
-          _profileTab((_) => const MyProfileScreen()),
+          _aiChatTab, // بيتفلتر تلقائي حسب crm.canUseAiChat
+          _profileTab((_) => AdminProfileScreen()),
         ],
       );
   }
@@ -269,6 +280,18 @@ class ShellProvider extends ChangeNotifier {
     _enter(leadsIndex, rebuild: true); // Navigator جديد بالـ preset
   }
 
+  /// يفتح تفاصيل ليد جوه تاب الـ Leads (والـ nav bar يتحرك عليه)
+  void openLeadDetails(Widget Function() detailsBuilder, {int leadsIndex = 1}) {
+    _visited.add(leadsIndex);
+    index = leadsIndex;
+    notifyListeners();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      navKeys[leadsIndex].currentState?.push(
+        MaterialPageRoute(builder: (_) => detailsBuilder()),
+      );
+    });
+  }
+
   void _enter(int i, {required bool rebuild}) {
     if (rebuild) navKeys[i] = GlobalKey<NavigatorState>();
     _visited.add(i);
@@ -294,6 +317,7 @@ class _MainShellState extends State<MainShell> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      SystemNavigator.setFrameworkHandlesBack(true); // 👈
       final crm = context.read<CrmSettingsProvider>();
       if (!crm.isLoaded && !crm.isLoading) crm.load();
     });
@@ -302,6 +326,7 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final crm = context.watch<CrmSettingsProvider>();
+    debugPrint('MAIN SHELL BUILD');
 
     if (!crm.isLoaded) {
       return Scaffold(
@@ -330,13 +355,22 @@ class _MainShellState extends State<MainShell> {
       );
     }
 
-    return ChangeNotifierProvider(
-      key: ValueKey('${widget.role}-${config.tabs.length}'),
-      create: (_) => ShellProvider(
-        config.tabs.length,
-        fresh: [for (final t in config.tabs) t.refreshOnEnter],
+    return PopScope<Object?>(
+      canPop: false,
+      child: MultiProvider(
+        key: ValueKey('${widget.role}-${config.tabs.length}'),
+        providers: [
+          ChangeNotifierProvider(
+            create: (_) => ShellProvider(
+              config.tabs.length,
+              fresh: [for (final t in config.tabs) t.refreshOnEnter],
+            ),
+          ),
+          if (widget.role != UserRole.marketer)
+            ChangeNotifierProvider(create: (_) => MessagingProvider()..init()),
+        ],
+        child: _ShellView(config: config, role: widget.role),
       ),
-      child: _ShellView(config: config, role: widget.role),
     );
   }
 }
@@ -348,12 +382,17 @@ class _ShellView extends StatelessWidget {
 
   Future<void> _addLead(BuildContext context, ShellProvider shell) async {
     final uid = context.read<AuthProvider>().userId;
+    final isManager = role == UserRole.manager;
+    final isTeamLeader = role == UserRole.teamLeader;
+
     await shell.navKeys[shell.index].currentState?.push<bool>(
       MaterialPageRoute(
         builder: (_) => CreateLeadScreen(
-          isAdmin: role == UserRole.admin || role == UserRole.manager,
+          isAdmin: role == UserRole.admin,
           fixedSalesId: role == UserRole.sales ? uid : null,
-          teamLeaderId: role == UserRole.teamLeader ? uid : null,
+          // التيم ليدر والمانجر: نفسه + فريقه
+          teamLeaderId: (isTeamLeader || isManager) ? uid : null,
+          teamOwnerIsManager: isManager,
         ),
       ),
     );
@@ -364,40 +403,57 @@ class _ShellView extends StatelessWidget {
     final shell = context.watch<ShellProvider>();
 
     // Back: يرجع جوه التاب → للتاب الأول → يقفل التطبيق
-    return PopScope(
+
+    return PopScope<Object?>(
       canPop: false,
-      onPopInvokedWithResult: (didPop, _) async {
+      onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
+
+        final shell = context.read<ShellProvider>();
         final nav = shell.navKeys[shell.index].currentState;
+
+        // maybePop بترجّع true لو اتعمل pop أو لو PopScope جوه الصفحة مسكته (زي إلغاء الـ selection)
         if (nav != null && await nav.maybePop()) return;
-        if (shell.index != 0) {
-          shell.setIndex(0);
-        } else {
-          SystemNavigator.pop();
-        }
+        if (!context.mounted) return;
+
+        // مش في الداشبورد → ارجع للتاب الأول، وفي الداشبورد تجاهل الـ back
+        if (shell.index != 0) shell.setIndex(0);
       },
-      child: Scaffold(
-        // IndexedStack + lazy: التاب ما يتبنيش إلا لما تفتحه أول مرة
-        body: IndexedStack(
-          index: shell.index,
-          children: [
-            for (int i = 0; i < config.tabs.length; i++)
-              shell.isVisited(i)
-                  ? Navigator(
-                      key: shell.navKeys[i],
-                      onGenerateRoute: (_) => MaterialPageRoute(
-                        builder: shell.takePending(i) ?? config.tabs[i].root,
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-          ],
-        ),
-        bottomNavigationBar: _FloatingNavBar(
-          tabs: config.tabs,
-          currentIndex: shell.index,
-          onTap: shell.setIndex,
-          showAdd: config.canAddLead,
-          onAdd: () => _addLead(context, shell),
+      child: NotificationListener<NavigationNotification>(
+        onNotification: (_) => true,
+
+        child: Scaffold(
+          // ضع هنا باقي كود Scaffold الحالي كما هو
+
+          // IndexedStack + lazy: التاب ما يتبنيش إلا لما تفتحه أول مرة
+          body: Stack(
+            children: [
+              IndexedStack(
+                index: shell.index,
+                children: [
+                  for (int i = 0; i < config.tabs.length; i++)
+                    shell.isVisited(i)
+                        ? Navigator(
+                            key: shell.navKeys[i],
+                            onGenerateRoute: (_) => MaterialPageRoute(
+                              builder:
+                                  shell.takePending(i) ?? config.tabs[i].root,
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                ],
+              ),
+              //    if (role != UserRole.marketer)
+              const Positioned(left: 16, bottom: 55, child: MessagingFab()),
+            ],
+          ),
+          bottomNavigationBar: _FloatingNavBar(
+            tabs: config.tabs,
+            currentIndex: shell.index,
+            onTap: shell.setIndex,
+            showAdd: config.canAddLead,
+            onAdd: () => _addLead(context, shell),
+          ),
         ),
       ),
     );

@@ -1,4 +1,4 @@
-// ignore_for_file: deprecated_member_use
+// ignore_for_file: deprecated_member_use, deprecated_member_use_from_same_package
 
 import 'dart:async';
 
@@ -7,6 +7,10 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_application_1/app/theme/app_colors.dart';
+import 'package:flutter_application_1/core/system/session_guard.dart';
+import 'package:flutter_application_1/core/system/system_layer.dart';
+import 'package:flutter_application_1/core/system/system_push.dart';
+import 'package:flutter_application_1/core/utils/dio_client.dart';
 import 'package:flutter_application_1/features/auth/providers/auth_provider.dart';
 import 'package:flutter_application_1/features/auth/providers/auth_service.dart';
 import 'package:flutter_application_1/features/auth/providers/crm_settings.dart';
@@ -82,6 +86,44 @@ void _logMessage(String source, RemoteMessage m) {
   debugPrint('═══════════════════════════════');
 }
 
+class AppBackObserver extends StatefulWidget {
+  final Widget child;
+
+  const AppBackObserver({super.key, required this.child});
+
+  @override
+  State<AppBackObserver> createState() => _AppBackObserverState();
+}
+
+class _AppBackObserverState extends State<AppBackObserver>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  // 👇 جديد: كل ما التطبيق يرجع من الخلفية نشوف لو عدّى يوم
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // بتتجاهل نفسها لو لسه ماعدّاش 24 ساعة، فمفيش request زيادة
+      context.read<AuthProvider>().syncFcmToken();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope<Object?>(canPop: false, child: widget.child);
+  }
+}
+
 /// ============================================================
 /// FIREBASE BACKGROUND MESSAGE
 /// لازم يفضل top-level function + @pragma عشان يشتغل والتطبيق مقفول
@@ -104,7 +146,7 @@ Future<void> main() async {
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   await _initLocalNotifications(); // 👈 جديد: كان ناقص
-
+  SessionGuard.attach(DioClient.instance.dio); // 👈 الخروج الإجباري + 402
   FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
   runApp(const CRMRealEstateApp());
@@ -127,6 +169,7 @@ class _CRMRealEstateAppState extends State<CRMRealEstateApp> {
 
   // الـ theme بيتبني مرة واحدة بدل ما يتبني مع كل build
   final ThemeData _theme = _buildTheme();
+  late final AuthProvider _authProvider = AuthProvider(AuthService());
 
   @override
   void initState() {
@@ -153,15 +196,20 @@ class _CRMRealEstateAppState extends State<CRMRealEstateApp> {
     _subs.add(
       messaging.onTokenRefresh.listen((newToken) {
         debugPrint('FCM TOKEN REFRESHED: $newToken');
+        // التوكن اتغيّر فعلاً → ابعته فوراً بغض النظر عن الـ 24 ساعة
+        _authProvider.syncFcmToken(token: newToken, force: true);
       }),
     );
 
+    // 👇 جديد: عند فتح التطبيق، يبعت لو عدّى يوم أو التوكن اتغيّر وهو مقفول
+    unawaited(_authProvider.syncFcmToken());
     // التطبيق مفتوح (foreground)
     _subs.add(
       FirebaseMessaging.onMessage.listen((message) {
         _logMessage('FOREGROUND', message);
         _showLocal(message); // 👈 جديد: كان ناقص، ده اللي بيظهر الإشعار
         NotificationBadge.refresh();
+        handleSystemData(message.data, open: false); // 👈 جديد
       }),
     );
 
@@ -170,12 +218,16 @@ class _CRMRealEstateAppState extends State<CRMRealEstateApp> {
       FirebaseMessaging.onMessageOpenedApp.listen((message) {
         _logMessage('OPENED_APP', message);
         NotificationBadge.refresh();
+        handleSystemData(message.data, open: true); // 👈 جديد
       }),
     );
 
     // التطبيق كان مقفول تماماً واتفتح من الإشعار
     final initial = await messaging.getInitialMessage();
-    if (initial != null) _logMessage('TERMINATED_OPEN', initial);
+    if (initial != null) {
+      _logMessage('TERMINATED_OPEN', initial);
+      handleSystemData(initial.data, open: true); // 👈 جديد
+    }
   }
 
   @override
@@ -184,6 +236,7 @@ class _CRMRealEstateAppState extends State<CRMRealEstateApp> {
       sub.cancel();
     }
     _subs.clear();
+    _authProvider.dispose(); // 👈 جديد
     super.dispose();
   }
 
@@ -191,16 +244,18 @@ class _CRMRealEstateAppState extends State<CRMRealEstateApp> {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AuthProvider(AuthService())),
+        ChangeNotifierProvider.value(value: _authProvider), // 👈 بدل create
         ChangeNotifierProvider(create: (_) => CrmSettingsProvider()),
-        // providers الـ features (Leads, Users, ...) مكانها MainShell مش هنا،
-        // عشان تتقفل تلقائي مع الـ logout.
       ],
       child: MaterialApp(
+        navigatorKey: navigatorKey, // 👈
+        scaffoldMessengerKey: messengerKey,
         debugShowCheckedModeBanner: false,
-        title: 'CRM Real Estate',
+        title: 'Closer CRM ',
         theme: _theme,
-        home: const SplashScreen(),
+        builder: (context, child) =>
+            SystemLayer(child: child ?? const SizedBox()),
+        home: AppBackObserver(child: const SplashScreen()),
       ),
     );
   }
@@ -210,7 +265,7 @@ ThemeData _buildTheme() {
   return ThemeData(
     useMaterial3: true,
     scaffoldBackgroundColor: AppColors.background,
-    colorScheme: ColorScheme.fromSeed(seedColor: AppColors.navy),
+    colorScheme: ColorScheme.fromSeed(seedColor: AppColors.gold),
     fontFamily: 'Roboto',
     appBarTheme: const AppBarTheme(
       backgroundColor: Colors.transparent,
